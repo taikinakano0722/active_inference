@@ -26,5 +26,5 @@ services:
     command: ["sleep", "infinity"]
     container_name: ${CONTAINER_NAME}
     ports:
-      - "${APP_PORT:-6910}":6006 # tensorboard。6900 は nakano_infant が使用中
-      - "${SCOPE_PORT:-8000}:8000 # scope viewer
+      - ${APP_PORT:-6910}:6006 # tensorboard。6900 は nakano_infant が使用中
+      - ${SCOPE_PORT:-8000}:8000 # scope viewer
