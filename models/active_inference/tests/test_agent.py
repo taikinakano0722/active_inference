@@ -14,7 +14,9 @@ from active_inference.train import batch_to_jax, collect_episode
 
 
 def test_world_model_loss_decreases():
+    #環境インスタンスの作成
     env = Point1DEnv(discrete=True, max_steps=30, seed=0)
+    #コンフィグ設定
     cfg = Config(
         deter_dim=32,
         stoch_dim=8,
@@ -25,9 +27,12 @@ def test_world_model_loss_decreases():
         free_nats=0.5,
         lr=1e-3,
     )
+    #Jax乱数の準備
     key = jax.random.PRNGKey(0)
     key, k_agent = jax.random.split(key)
+    #エージェントインスタンスの作成
     agent = Agent.create(env.obs_space, env.act_space, cfg, k_agent)
+    #バッファの準備
     buffer = ReplayBuffer()
     for _ in range(12):
         key, k_ep = jax.random.split(key)
