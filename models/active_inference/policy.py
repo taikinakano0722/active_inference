@@ -1,4 +1,4 @@
-"""方策ネットと候補モード。"""
+"""方策ネット。候補モードは planners/candidate.py に移した（ここから再輸出する）。"""
 
 from __future__ import annotations
 
@@ -10,13 +10,9 @@ import jax.numpy as jnp
 import numpy as np
 import distrax
 
-from .config import Config
-from .decoder import ObsDecoder, RewardDecoder
-from .efe import evaluate_action_sequences
-from .encoder import Encoder
 from .networks import MLP
-from .rssm import RSSM
-from .spaces import Space, action_dim
+from .planners.candidate import CandidatePlanner, sample_action_sequences  # noqa: F401
+from .spaces import Space
 
 
 class PolicyNet(eqx.Module):
@@ -102,110 +98,3 @@ class PolicyNet(eqx.Module):
         norm_std = (self.max_std - self.min_std) * unit + self.min_std
         std = norm_std * half
         return distrax.MultivariateNormalDiag(loc=mean, scale_diag=std)
-
-
-def sample_action_sequences(
-    act_space: dict[str, Space],
-    horizon: int,
-    n_candidates: int,
-    key: jax.Array,
-) -> jnp.ndarray:
-    """
-    候補行動列を作る。返り値は (N, T, action_dim)。
-    離散で全列の数が n_candidates 以下なら全列挙。
-    """
-    if len(act_space) != 1:
-        raise NotImplementedError("行動キーは1つのみ対応です。")
-    space = next(iter(act_space.values()))
-    dim = action_dim(act_space)
-
-    if space.discrete:
-        assert space.n is not None
-        n = int(space.n)
-        total = n ** horizon
-        if total <= n_candidates:
-            # 全列挙。最後の時刻が一番速く変わる。JIT の中でも同じ列になる。
-            idx = jnp.arange(total)
-            digits = []
-            for t in range(horizon):
-                power = n ** (horizon - 1 - t)
-                digits.append((idx // power) % n)
-            indices = jnp.stack(digits, axis=1)
-            return jax.nn.one_hot(indices, n, dtype=jnp.float32)
-        # ランダム one-hot
-        idx = jax.random.randint(key, (n_candidates, horizon), 0, n)
-        return jax.nn.one_hot(idx, n, dtype=jnp.float32)
-
-    low = -1.0 if space.low is None else float(space.low)
-    high = 1.0 if space.high is None else float(space.high)
-    return jax.random.uniform(
-        key,
-        (n_candidates, horizon, dim),
-        minval=low,
-        maxval=high,
-        dtype=jnp.float32,
-    )
-
-
-def _plan_with_seqs(
-    rssm: RSSM,
-    reward_decoder: RewardDecoder,
-    encoder: Encoder,
-    obs_decoder: ObsDecoder,
-    state: dict[str, jnp.ndarray],
-    action_seqs: jnp.ndarray,
-    config: Config,
-    key: jax.Array,
-) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
-    efes = evaluate_action_sequences(
-        rssm,
-        reward_decoder,
-        encoder,
-        obs_decoder,
-        state,
-        action_seqs,
-        config,
-        key,
-    )
-    best = jnp.argmin(efes)
-    best_seq = action_seqs[best]
-    return best_seq[0], efes[best], jnp.mean(efes)
-
-
-class CandidatePlanner:
-    """候補モード。行動空間から列を作り、EFE 最小を選ぶ。"""
-
-    def plan(
-        self,
-        rssm: RSSM,
-        reward_decoder: RewardDecoder,
-        encoder: Encoder,
-        obs_decoder: ObsDecoder,
-        state: dict[str, jnp.ndarray],
-        act_space: dict[str, Space],
-        config: Config,
-        key: jax.Array,
-    ) -> tuple[jnp.ndarray, dict[str, Any]]:
-        key, k_samp, k_eval = jax.random.split(key, 3)
-        action_seqs = sample_action_sequences(
-            act_space,
-            config.horizon,
-            config.candidate_count,
-            k_samp,
-        )
-        action_seqs = jnp.asarray(action_seqs, dtype=jnp.float32)
-        first_action, best_efe, mean_efe = _plan_with_seqs(
-            rssm,
-            reward_decoder,
-            encoder,
-            obs_decoder,
-            state,
-            action_seqs,
-            config,
-            k_eval,
-        )
-        return first_action, {
-            "best_efe": best_efe,
-            "mean_efe": mean_efe,
-            "n_candidates": action_seqs.shape[0],
-        }

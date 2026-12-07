@@ -24,8 +24,14 @@ optax==0.2.5
 portal==3.8.1
 pillow
 ruamel.yaml
-scope==0.7.1
+# 0.8.1 から scope_viewer（python -m scope_viewer）が同梱される。fastapi / uvicorn などは依存で入る。
+scope==0.8.1
 tqdm
+
+# テストと結果の図（models/active_inference/EFE検証実験.md）
+pytest==8.3.4
+matplotlib==3.11.2
+scipy==1.17.1
 
 # 2.2 第1段: atari_pong
 ale_py==0.9.0

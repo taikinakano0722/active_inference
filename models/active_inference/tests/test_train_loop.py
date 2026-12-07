@@ -12,7 +12,10 @@ from active_inference.train import TrainRatio, train
 
 
 class _CountingEnv:
-    """reset と一様サンプルの回数を数える。学習ループがどちらの収集を呼んだかの確認用。"""
+    """やり直しと一様サンプルの回数を数える。学習ループがどちらの収集を呼んだかの確認用。
+
+    steps は行動を受け取った回数（やり直しの step は数えない）。
+    """
 
     def __init__(self, env: Point1DEnv):
         self._env = env
@@ -22,13 +25,16 @@ class _CountingEnv:
         self.steps = 0
         self.random_actions = 0
 
-    def reset(self, seed: int | None = None):
-        self.resets += 1
-        return self._env.reset(seed=seed)
+    def seed(self, seed: int) -> None:
+        self._env.seed(seed)
 
     def step(self, action):
-        self.steps += 1
-        return self._env.step(action)
+        obs = self._env.step(action)
+        if obs["is_first"]:
+            self.resets += 1
+        else:
+            self.steps += 1
+        return obs
 
     def sample_action(self):
         self.random_actions += 1

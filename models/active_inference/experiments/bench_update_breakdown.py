@@ -110,17 +110,17 @@ def _buffer(image_size: int | None) -> ReplayBuffer:
 
 def _point_config() -> Config:
     config = Config(seed=0)
-    config.deter_dim = 64
-    config.stoch_dim = 16
-    config.hidden_dim = 64
-    config.vec_units = 32
-    config.vec_layers = 2
-    config.batch_size = BATCH
-    config.seq_len = SEQ_LEN
-    config.horizon = 4
-    config.efe_mode = "entropy"
-    config.action_mode = "policy"
-    config.epistemic_weight = 0.01
+    config = config.update(deter_dim=64)
+    config = config.update(stoch_dim=16)
+    config = config.update(hidden_dim=64)
+    config = config.update(vec_units=32)
+    config = config.update(vec_layers=2)
+    config = config.update(batch_size=BATCH)
+    config = config.update(seq_len=SEQ_LEN)
+    config = config.update(horizon=4)
+    config = config.update(efe_mode="entropy")
+    config = config.update(action_mode="policy")
+    config = config.update(epistemic_weight=0.01)
     return config
 
 

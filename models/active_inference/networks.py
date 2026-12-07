@@ -119,6 +119,8 @@ class Conv2DDecoder(eqx.Module):
     layers: tuple[eqx.nn.ConvTranspose2d, ...]
     start_hw: tuple[int, int] = eqx.field(static=True)
     start_c: int = eqx.field(static=True)
+    # 最後の層の活性化。"sigmoid" なら [0, 1] の平均、"none" ならロジットなどの生の値。
+    final_act: str = eqx.field(static=True)
 
     def __init__(
         self,
@@ -128,6 +130,7 @@ class Conv2DDecoder(eqx.Module):
         depths: Sequence[int] = (32, 64, 128, 256),
         kernel: int = 4,
         key: jax.Array | None = None,
+        final_act: str = "sigmoid",
     ):
         if key is None:
             key = jax.random.PRNGKey(0)
@@ -163,6 +166,9 @@ class Conv2DDecoder(eqx.Module):
         self.layers = tuple(layers)
         self.start_hw = (start_h, start_w)
         self.start_c = start_c
+        if final_act not in ("sigmoid", "none"):
+            raise ValueError(f"未知の final_act: {final_act}")
+        self.final_act = final_act
 
     def __call__(self, z: jnp.ndarray) -> jnp.ndarray:
         y = self.linear(z)
@@ -171,7 +177,7 @@ class Conv2DDecoder(eqx.Module):
             y = layer(y)
             if i < len(self.layers) - 1:
                 y = jax.nn.elu(y)
-            else:
+            elif self.final_act == "sigmoid":
                 y = jax.nn.sigmoid(y)
         # (C, H, W) → (H, W, C)
         y = jnp.transpose(y, (1, 2, 0))

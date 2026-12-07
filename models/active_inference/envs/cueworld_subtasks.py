@@ -3,11 +3,10 @@
 subtasks 側は Gymnasium の契約である。
   reset() -> (obs: ndarray, info)
   step(int) -> (obs, reward, terminated, truncated, info)
-このモデルの train() が求める契約は次のとおり。
-  obs_space / act_space: dict[str, Space]
-  reset() -> (dict[str, ndarray], info)
-  step(dict[str, one-hot]) -> (dict[str, ndarray], reward, done, info)
-  sample_action() -> dict[str, one-hot]
+このモデルの契約は DreamerV3 と同じ（envs/base.py）。DreamerV3 の embodied/envs/from_gym.py にならう。
+  obs = env.step({"action": one-hot, "reset": bool})
+  obs は {"obs", "reward", "is_first", "is_last", "is_terminal"}。subtasks の info は env.info。
+  gymnasium の reset に渡す seed と options は、env.seed(s) と env.next_reset_options で次のやり直しに渡す。
 
 環境のコードは subtasks 側が正本で、ここへは写さない。ファイルを直接読み込む。
 subtasks のパッケージ名はトップレベルの `envs` で、このパッケージの
@@ -31,6 +30,7 @@ from typing import Any
 
 import numpy as np
 
+from active_inference.envs.base import ResetStepEnv
 from active_inference.spaces import Space
 
 OBS_KEY = "obs"
@@ -86,13 +86,14 @@ def load_env_class(name: str) -> type:
     return getattr(_load_module(name), _ENV_FILES[name][1])
 
 
-class GymSubtaskEnv:
+class GymSubtaskEnv(ResetStepEnv):
     """Gymnasium の離散行動・ベクトル観測の環境を、このモデルの Env にする。
 
     - 観測は {"obs": (D,) float32}。
-    - 行動は {"action": one-hot (n,)}。argmax を int にして渡す。
-    - done は terminated or truncated。subtasks の環境は max_steps で truncated になる。
-    - info は subtasks のものに is_first / is_last / terminated / truncated / action を足す。
+    - 行動は {"action": one-hot (n,)}。argmax を int にして渡す。int をそのまま渡してもよい。
+    - is_last は terminated or truncated、is_terminal は terminated。
+      subtasks の環境は max_steps で truncated になる。
+    - env.info は subtasks のものに terminated / truncated / action を足したもの。
     """
 
     def __init__(self, gym_env: Any, seed: int | None = None):
@@ -100,11 +101,21 @@ class GymSubtaskEnv:
         n = int(gym_env.action_space.n)
         dim = int(np.prod(gym_env.observation_space.shape))
         self.n_actions = n
-        self.obs_space: dict[str, Space] = {OBS_KEY: Space(np.float32, (dim,))}
-        self.act_space: dict[str, Space] = {
+        self._obs_spaces: dict[str, Space] = {OBS_KEY: Space(np.float32, (dim,))}
+        self._act_spaces: dict[str, Space] = {
             ACT_KEY: Space(np.float32, (n,), discrete=True, n=n)
         }
         self._rng = np.random.default_rng(seed)
+        self._done = True
+        self._info = {}
+        # 次のやり直しで gymnasium の reset に渡す seed と options。使ったら消す。
+        self._pending_seed: int | None = None
+        self.next_reset_options: dict[str, Any] | None = None
+
+    def seed(self, seed: int) -> None:
+        """行動の一様サンプルの乱数と、次のやり直しで gymnasium に渡す seed を設定する。"""
+        self._rng = np.random.default_rng(seed)
+        self._pending_seed = int(seed)
 
     def _wrap_obs(self, obs: np.ndarray) -> dict[str, np.ndarray]:
         return {OBS_KEY: np.asarray(obs, dtype=np.float32).reshape(-1)}
@@ -117,32 +128,28 @@ class GymSubtaskEnv:
             return int(a)
         return int(np.argmax(a.reshape(-1)))
 
-    def reset(
-        self, seed: int | None = None, options: dict[str, Any] | None = None
-    ) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
+    def _reset(self) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
+        seed, self._pending_seed = self._pending_seed, None
+        options, self.next_reset_options = self.next_reset_options, None
         obs, info = self.gym_env.reset(seed=seed, options=options)
-        info = dict(info)
-        info["is_first"] = True
-        return self._wrap_obs(obs), info
+        return self._wrap_obs(obs), dict(info)
 
-    def step(
+    def _step(
         self, action: Any
-    ) -> tuple[dict[str, np.ndarray], float, bool, dict[str, Any]]:
+    ) -> tuple[dict[str, np.ndarray], float, bool, bool, dict[str, Any]]:
         a = self._action_to_int(action)
         obs, reward, terminated, truncated, info = self.gym_env.step(a)
         done = bool(terminated or truncated)
         info = dict(info)
         info.update(
-            is_first=False,
-            is_last=done,
             terminated=bool(terminated),
             truncated=bool(truncated),
             action=a,
         )
-        return self._wrap_obs(obs), float(reward), done, info
+        return self._wrap_obs(obs), float(reward), done, bool(terminated), info
 
-    def sample_action(self) -> dict[str, np.ndarray]:
-        return {k: v.sample(self._rng) for k, v in self.act_space.items()}
+    def _logs(self, info: dict[str, Any]) -> dict[str, float]:
+        return {"action": float(info["action"])} if "action" in info else {}
 
 
 def make_sanity_env(

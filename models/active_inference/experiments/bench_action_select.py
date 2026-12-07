@@ -97,16 +97,16 @@ def _nj_params(state) -> dict[str, int]:
 def main() -> None:
     key = jax.random.PRNGKey(0)
     config = Config()
-    config.deter_dim = DETER
-    config.stoch_dim = STOC_FLAT
-    config.hidden_dim = HIDDEN
-    config.vec_units = 32
-    config.vec_layers = 2
-    config.horizon = HORIZON
-    config.candidate_count = N_CANDIDATES
-    config.efe_mode = "entropy"
-    config.epistemic_weight = 0.01
-    config.pragmatic_weight = 1.0
+    config = config.update(deter_dim=DETER)
+    config = config.update(stoch_dim=STOC_FLAT)
+    config = config.update(hidden_dim=HIDDEN)
+    config = config.update(vec_units=32)
+    config = config.update(vec_layers=2)
+    config = config.update(horizon=HORIZON)
+    config = config.update(candidate_count=N_CANDIDATES)
+    config = config.update(efe_mode="entropy")
+    config = config.update(epistemic_weight=0.01)
+    config = config.update(pragmatic_weight=1.0)
 
     obs_space = {
         "position": Space(np.float32, (1,)),

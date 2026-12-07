@@ -1,0 +1,451 @@
+# 設定。DreamerV3 の configs.yaml と同じ仕組み。
+#
+#   python -m active_inference.train --configs max_discrete info_grid --efe.param_ig bald_cat
+#
+# defaults の上に --configs のブロックを順に重ね、残りの --key value で 1 キーずつ上書きする。
+# Python からは Config(**上書き) か make_config("ブロック名", ..., **上書き)（config.py）。
+# 既存のキーは上の階層のまま。新しいキーはグループ（efe.*, obs_head.* など）に入れる。
+
+defaults:
+
+  seed: 0
+  logdir: ""
+
+  # --- RSSM ---
+  deter_dim: 200
+  stoch_dim: 30
+  stoch_type: gaussian       # gaussian | categorical
+  stoch_classes: 32          # categorical のときのクラス数
+  hidden_dim: 200
+  # カテゴリ潜在に一様分布を混ぜる割合（DreamerV3 の unimix）。確率 0 を防ぎ、KL と BALD を有限に保つ。
+  unimix: 0.01
+
+  # --- エンコーダとデコーダ ---
+  vec_layers: 2
+  vec_units: 128
+  img_depths: [32, 64, 128, 256]
+  img_kernel: 4
+  # 観測の分布（パラメータ情報利得の方針.md 1.3, 1.4）。ベクトルと画像で別々に選ぶ。
+  obs_head:
+    # fixed_gauss | learned_gauss | binned_cat | symlog_mse | categorical | bernoulli
+    vector: fixed_gauss
+    # fixed_gauss | learned_gauss | binned_cat | bernoulli
+    image: fixed_gauss
+    # learned_gauss: 標準偏差の範囲と β-NLL の β（Seitzer et al. 2022）。β=0 なら普通の NLL。
+    min_std: 0.05
+    max_std: 1.0
+    beta_nll: 0.5
+    # binned_cat: 一様な bin の数と範囲。画像は [0, 1] に固定。範囲外の値は端の bin に寄る。
+    bins: 32
+    vec_low: -1.0
+    vec_high: 1.0
+  # 報酬の分布。normal（分散 1 固定）| twohot（DreamerV3 の symexp twohot）
+  reward_head: normal
+  reward_bins: 255
+
+  # --- 期待自由エネルギー ---
+  # 状態の情報利得の推定器。
+  #   none | entropy（事前エントロピー。prior_entropy とも書ける）
+  #   kl（旧方式。平均の観測をエンコードし直す。kl_mean とも書ける）
+  #   kl_mc（観測を M 個サンプルしてエンコードし直す）
+  #   kl_mc_embed（埋め込みを予測する頭から事後を作る。画素を通らない）
+  #   latent_kl（LBS。実データの KL(事後‖事前) を回帰した頭を使う）
+  efe_mode: entropy
+  epistemic_weight: 1.0
+  pragmatic_weight: 1.0
+  efe:
+    # パラメータ（遷移 B）の情報利得。none | p2e | bald_cat | bald_cat_mc | jrd | opax | mc_dropout
+    param_ig: none
+    param_weight: 1.0
+    # kl_mc / kl_mc_embed で引く観測（または潜在）の数 M
+    kl_samples: 8
+    # bald_cat_mc で混合分布から引く z の数
+    bald_samples: 64
+    # opax: 対数を取るか、偶然の不確かさで割るか（OPAX の evaluate_for_exploration の引数）
+    opax_log: True
+    opax_aleatoric: True
+
+  # パラメータ情報利得の計器。(h_t, z_t, a_t) から事後 z_{t+1} を当てる K 個の小さなネット。
+  ensemble:
+    size: 5
+    units: 128
+    layers: 2
+    # mc_dropout のときの Dropout 率。K は size 回の前向き計算になる。
+    dropout: 0.1
+    loss_scale: 1.0
+
+  # kl_mc_embed の埋め込み予測頭と、latent_kl の KL 予測頭。
+  aux:
+    units: 128
+    layers: 2
+    embed_scale: 1.0
+    latent_kl_scale: 1.0
+
+  # --- 行動 ---
+  action_mode: policy        # policy | candidate | actor_critic
+  candidate_count: 256
+  horizon: 5
+  planner:
+    kind: candidate          # candidate（全列挙か一様ランダム）| cem
+    cem_iters: 4
+    cem_elites: 16
+    cem_smooth: 0.1          # 離散 CEM で確率を前の値と混ぜる割合
+  actor_entropy: 1.0e-4
+  # 方策ヘッド。DreamerV3 の policy に合わせ、最終層を小さくして最初はほぼ一様にする。
+  policy_outscale: 0.01
+  policy_unimix: 0.01
+  policy_min_std: 0.1
+  policy_max_std: 1.0
+  # action_mode が actor_critic のとき。想像の報酬は -G_t（各時刻の EFE の符号反転）。
+  actor_critic:
+    lam: 0.95
+    disc: 0.99
+    critic_head: normal      # normal | twohot（actor と critic は同じ policy_lr で更新する）
+    slow_rate: 0.02          # slow critic を critic へ寄せる割合（毎更新）
+    slow_reg: 1.0            # critic を slow critic の予測へ寄せる正則化
+    actent: 3.0e-4
+    # return 正規化（DreamerV3 の perc 5-95）。走っている統計の更新率と、割る値の下限。
+    retnorm_rate: 0.01
+    retnorm_limit: 1.0
+
+  # --- 学習 ---
+  lr: 3.0e-4
+  policy_lr: 8.0e-5
+  grad_clip: 100.0
+  batch_size: 32
+  seq_len: 50
+  free_nats: 1.0
+  dyn_scale: 1.0
+  rep_scale: 0.1
+  kl_scale: 1.0
+  gamma: 0.99
+
+  # --- 環境ループ（config.py の旧 dataclass の説明を参照） ---
+  random_initial: False
+  random_episodes: 20
+  random_steps: 0
+  collect_episodes: 5
+  collect_steps: 0
+  n_rounds: 1
+  buffer_capacity: 1000
+  replay_mode: episode       # episode | stream
+  stream_capacity: 100000
+  train_ratio: 32.0
+
+  # CLI から起動するときの環境（train.py の make_env）。
+  env:
+    # point1d | point1d_image | info_grid | tmaze | bandit | nav2d | mountain_car
+    name: point1d
+    discrete: True
+    max_steps: 0             # 0 なら環境の既定
+    max_speed: 0.1
+    image_size: 32
+    mode: reward             # info_grid: reward | no_reward
+    # EFE の項ごとの検証環境（EFE検証実験.md、envs/*.py の冒頭に説明）
+    tmaze:
+      sigma: 0.1             # 中央と左右の腕の y の標準偏差
+      sigma_cue: 0.3         # 手がかり腕（とおとり腕）の y の標準偏差
+      sigma_big: 3.0         # ノイズTV腕の y の標準偏差
+      cue_mean: 1.0          # 手がかりの平均 ∓cue_mean（L は −、R は +）
+      decoy_mean: 0.5        # おとり腕の平均（文脈に依らない）
+      noise_tv: False
+      decoy: False
+      reward: 1.0
+      punish: -1.0
+    bandit:
+      means: [0.0, 0.3, 0.6, 1.0, 0.5]
+      stds: [0.5, 0.5, 0.5, 0.5, 3.0]   # 最後は高ノイズで平均は凡庸な腕
+      length: 100            # 1 エピソードで引く回数
+      pref: linear           # linear（λ r）| gauss（−(r − r*)² / 2σ_C²）
+      lam: 1.0
+      pref_target: 1.0
+      pref_std: 0.5
+      prior_var: 1.0         # oracle の事前分散 v（μ_k ~ N(0, v)）と log/info_gain_true
+      swap_at: 0             # 合計この回数を引いたら μ を逆順に（0 なら入れ替えない）
+    nav2d:
+      size: 7
+      goal: [5, 5]           # 選好 C の平均（格子の座標）
+      start: [1, 1]
+      random_start: False
+      pref_sign: 1.0         # −1 で goal を避ける
+      pref_std: 0.5          # C の幅（正規化座標）。小さいほど精度が高い
+      obs_std: 0.02
+    mountain_car:
+      reward: native         # native（毎歩 −1）| position（位置そのもの）
+
+  # 実行と記録（EFE検証実験.md）。DreamerV3 の run / logger と同じ役割。
+  run:
+    agent: model             # model（深層モデル）| oracle（解析的な正解。analytic/oracle）
+    # 1 周目の行動。none なら random_initial に従う（真なら一様、偽ならモデル）。
+    # random | scripted（analytic/scripted.py の「良いデータ」）を指定するとそちらが優先。
+    pretrain: none
+    freeze_wm: False         # 1 周目のあと世界モデルを更新しない（パラメータ既知の近似）
+    eval_episodes: 0         # 学習のあと、更新なしで回して記録するエピソード数
+    shadow_oracle: False     # モデルの軌道を oracle にも見せ、oracle/* を並べて記録する
+    log_terms: True          # 方策モードでも行動ごとの EFE の各項（efe/*）を計算して記録する
+    video_every: 0           # 何エピソードごとに policy_video を記録するか。0 なら記録しない
+  # 解析的な正解エージェント（analytic/oracle）。項の重みはモデルと同じキーを読む:
+  #   w_prag = pragmatic_weight、w_state = epistemic_weight（efe_mode が none なら 0）、
+  #   w_param = efe.param_weight（efe.param_ig が none なら 0）。efe_mode が entropy なら曖昧さ項を抜く（バグ条件）。
+  oracle:
+    gamma: 16.0              # 方策精度。行動は softmax(−γ G)。大きいほど決定的
+    horizon: 0               # 0 なら horizon と同じ
+    learn: False             # T 迷路: 手がかり・おとりの平均 μ を未知とし、エピソードをまたいで学習する（4 章）
+    state_ig: marginal       # 学習するとき、状態の情報利得の予測分布に μ の不確かさを入れるか（marginal）入れないか（point）
+    prior_var: 1.0           # μ の事前分散（T 迷路・バンディット）
+    forget: 0.0              # バンディット: 毎回、事後分散に forget × prior_var を足す（忘却。非定常テスト）
+  logger:
+    outputs: [jsonl, scope]  # 標準出力は常に出す。jsonl | scope
+    filter: 'episode/|epstats/|train/loss'   # 標準出力に出すキーの正規表現
+    fps: 10
+
+  # 実験ごとの任意キー。Config.update では extras.* だけは新しいキーを足せる。
+  extras: {}
+
+# --- 論文ごとのプリセット（パラメータ情報利得の方針.md 2 章） ---
+# アンサンブルの予測対象はすべて潜在 z'。原論文の Plan2Explore は埋め込みを予測するので、p2e はそこだけ違う。
+
+fountas2020:
+  stoch_type: gaussian
+  efe_mode: kl_mc
+  efe: {param_ig: mc_dropout}
+  obs_head: {image: bernoulli}
+  # 原論文は MCTS ＋ habitual net。MCTS は未実装なので候補型で代える。
+  action_mode: candidate
+
+p2e:
+  stoch_type: gaussian
+  efe_mode: none
+  efe: {param_ig: p2e}
+  action_mode: actor_critic
+  # 原論文は報酬を使わない探索。課題の報酬も使うなら 1 にする。
+  pragmatic_weight: 0.0
+
+max_discrete:
+  stoch_type: categorical
+  stoch_dim: 16
+  stoch_classes: 16
+  efe_mode: none
+  efe: {param_ig: bald_cat}
+  action_mode: candidate
+
+lbs:
+  stoch_type: gaussian
+  efe_mode: latent_kl
+  efe: {param_ig: none}
+  action_mode: actor_critic
+  pragmatic_weight: 0.0
+
+full_aif:
+  stoch_type: categorical
+  stoch_dim: 16
+  stoch_classes: 16
+  efe_mode: kl_mc
+  efe: {param_ig: bald_cat}
+  obs_head: {vector: learned_gauss}
+  action_mode: candidate
+
+# --- 環境ごとのブロック ---
+
+point1d:
+  deter_dim: 64
+  stoch_dim: 16
+  hidden_dim: 64
+  vec_units: 32
+  batch_size: 16
+  seq_len: 20
+  horizon: 4
+  candidate_count: 81
+  random_episodes: 30
+  collect_episodes: 10
+  n_rounds: 2
+  buffer_capacity: 500
+  env: {name: point1d, discrete: True, max_steps: 40, max_speed: 0.1}
+
+point1d_image:
+  deter_dim: 64
+  stoch_dim: 16
+  hidden_dim: 64
+  vec_units: 32
+  img_depths: [16, 32]
+  batch_size: 8
+  seq_len: 16
+  horizon: 3
+  candidate_count: 27
+  random_episodes: 10
+  collect_episodes: 4
+  n_rounds: 2
+  env: {name: point1d_image, discrete: True, max_steps: 30, image_size: 16}
+
+info_grid:
+  deter_dim: 64
+  hidden_dim: 64
+  vec_units: 32
+  batch_size: 16
+  seq_len: 16
+  horizon: 4
+  candidate_count: 256
+  replay_mode: stream
+  train_ratio: 64.0
+  free_nats: 0.25
+  random_episodes: 20
+  collect_episodes: 10
+  n_rounds: 3
+  env: {name: info_grid, mode: reward}
+
+# --- EFE の項ごとの検証環境（EFE検証実験.md） ---
+# z（確率的な潜在）が使われるよう、カテゴリ潜在・小さめの deter・小さめの free_nats にする。
+# 決定的な InfoGrid では z が一様のままで param_ig ≈ 0 だった（実装まとめ_パラメータ情報利得.md 6 章）。
+
+tmaze:
+  stoch_type: categorical
+  stoch_dim: 8
+  stoch_classes: 8
+  deter_dim: 32
+  hidden_dim: 64
+  vec_units: 32
+  obs_head: {vector: learned_gauss}
+  batch_size: 16
+  seq_len: 12
+  horizon: 2
+  candidate_count: 256
+  action_mode: candidate
+  replay_mode: stream
+  free_nats: 0.1
+  # 学習量は experiments/wm_diag.py で決めた（reports/ の診断レポート）。
+  # train_ratio 64 では更新が 1 エピソード 1 回ほどで、手がかり → 腕の対応を学べなかった。
+  train_ratio: 512.0
+  lr: 1.0e-3
+  random_initial: True
+  random_episodes: 300
+  collect_episodes: 20
+  n_rounds: 10
+  run: {eval_episodes: 50}
+  env: {name: tmaze, max_steps: 4}
+
+tmaze_tv:
+  env: {tmaze: {noise_tv: True}}
+
+tmaze_learn:       # 4 章。手がかりとおとりの平均を学習する（oracle も学習する）
+  env: {tmaze: {decoy: True}}
+  oracle: {learn: True}
+
+bandit:
+  stoch_type: categorical
+  stoch_dim: 8
+  stoch_classes: 8
+  deter_dim: 32
+  hidden_dim: 64
+  vec_units: 32
+  obs_head: {vector: learned_gauss}
+  batch_size: 16
+  seq_len: 16
+  horizon: 1
+  candidate_count: 16
+  action_mode: candidate
+  replay_mode: stream
+  free_nats: 0.1
+  # 学習量は experiments/wm_diag.py で決めた（reports/2026-12-07_efe_bench_wm_learning）。
+  # train_ratio 16 では腕の平均を学べなかった。2048 では報酬のノイズに過学習して悪くなる。
+  train_ratio: 512.0
+  lr: 1.0e-3
+  random_initial: True
+  random_episodes: 3
+  collect_episodes: 3
+  n_rounds: 10
+  run: {eval_episodes: 2}
+  env: {name: bandit}
+
+bandit_swap:          # 合計 30 エピソード（3000 回）の半分で μ と σ を逆順にする
+  env: {bandit: {swap_at: 1500}}
+
+nav2d:
+  stoch_type: categorical
+  stoch_dim: 8
+  stoch_classes: 8
+  deter_dim: 32
+  hidden_dim: 64
+  vec_units: 32
+  batch_size: 16
+  seq_len: 16
+  horizon: 3
+  candidate_count: 256
+  action_mode: candidate
+  replay_mode: stream
+  free_nats: 0.1
+  # 学習量は experiments/wm_diag.py で決めた（reports/2026-12-07_efe_bench_wm_learning）。
+  train_ratio: 512.0
+  lr: 1.0e-3
+  random_initial: True
+  random_episodes: 30
+  collect_episodes: 5
+  n_rounds: 6
+  run: {eval_episodes: 10}
+  env: {name: nav2d, max_steps: 20}
+
+mountain_car:
+  stoch_type: categorical
+  stoch_dim: 8
+  stoch_classes: 8
+  deter_dim: 64
+  hidden_dim: 64
+  vec_units: 32
+  batch_size: 16
+  seq_len: 32
+  horizon: 10
+  candidate_count: 256
+  planner: {kind: cem}
+  action_mode: candidate
+  replay_mode: stream
+  free_nats: 0.1
+  train_ratio: 16.0
+  random_initial: True
+  random_episodes: 10
+  collect_episodes: 2
+  n_rounds: 6
+  run: {eval_episodes: 3}
+  env: {name: mountain_car, max_steps: 200}
+
+# --- 項の条件。環境ブロックのあとに重ねる。oracle も同じ重みを読む（analytic/oracle） ---
+# 「項をオフにする」は、活用 ＋ 状態の情報利得 ＋ パラメータの情報利得 の分解で切る。
+
+terms_prag:        # 活用項だけ
+  epistemic_weight: 0.0
+  efe: {param_weight: 0.0}
+
+terms_state:       # 活用項 ＋ 状態の情報利得（相互情報量の形。曖昧さ項が入っている）
+  efe_mode: kl_mc
+  epistemic_weight: 1.0
+  efe: {param_weight: 0.0}
+
+terms_param:       # 活用項 ＋ パラメータの情報利得
+  epistemic_weight: 0.0
+  efe: {param_ig: bald_cat, param_weight: 1.0}
+
+terms_all:         # 3 項すべて
+  efe_mode: kl_mc
+  epistemic_weight: 1.0
+  efe: {param_ig: bald_cat, param_weight: 1.0}
+
+ig_bug:            # 曖昧さ項を入れ忘れた形（予測エントロピーの最大化）。ノイズTV に寄るはず
+  efe_mode: entropy
+  epistemic_weight: 1.0
+  efe: {param_weight: 0.0}
+
+# テスト用の小さなモデル
+tiny:
+  deter_dim: 16
+  stoch_dim: 4
+  stoch_classes: 4
+  hidden_dim: 16
+  vec_units: 16
+  batch_size: 4
+  seq_len: 4
+  horizon: 2
+  candidate_count: 8
+  ensemble: {size: 3, units: 16}
+  aux: {units: 16}
+  efe: {kl_samples: 2, bald_samples: 8}
+  random_episodes: 1
+  collect_episodes: 1
+  train_ratio: 1.0

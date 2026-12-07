@@ -17,6 +17,7 @@ from active_inference.envs.info_grid import (
     SYM_B,
     SYM_K,
 )
+from active_inference.tests._envutil import reset, step
 
 
 def _one_hot(idx: int) -> np.ndarray:
@@ -27,11 +28,11 @@ def _one_hot(idx: int) -> np.ndarray:
 
 def test_reward_wall_bump():
     env = InfoGridEnv(mode="reward", seed=0)
-    obs, info = env.reset()
+    obs, _, info = reset(env)
     assert info["position"] == START
     assert np.allclose(obs["cell"], EMPTY)
     # 左へ出ると外壁。位置は変わらない。
-    obs, reward, done, info = env.step(_one_hot(0))
+    obs, reward, done, info = step(env, _one_hot(0))
     assert info["position"] == START
     assert info["bumped"] is True
     assert reward == 0.0
@@ -41,7 +42,7 @@ def test_reward_wall_bump():
 def test_reward_hit_locks_and_one_shot():
     env = InfoGridEnv(mode="reward", seed=0, lock_steps=4)
     # 正しい側を L に固定するため、reset 後に内部を上書きする。
-    env.reset()
+    reset(env)
     env._correct_side = "L"
     env._cue_symbol = SYM_A.copy()
     # 近道で L へ: 上, 上, 右
@@ -49,7 +50,7 @@ def test_reward_hit_locks_and_one_shot():
     total = 0.0
     done = False
     for a in path:
-        obs, reward, done, info = env.step(a)
+        obs, reward, done, info = step(env, a)
         total += reward
     assert info["position"] == REWARD_L
     assert total == 1.0
@@ -58,7 +59,7 @@ def test_reward_hit_locks_and_one_shot():
 
     # locked 中は動けない。報酬は 0。
     for i in range(4):
-        obs, reward, done, info = env.step(_one_hot(3))  # 下へ出ようとしても留まる
+        obs, reward, done, info = step(env, _one_hot(3))  # 下へ出ようとしても留まる
         assert info["position"] == REWARD_L
         assert reward == 0.0
         assert info["locked"] is True
@@ -69,19 +70,19 @@ def test_reward_hit_locks_and_one_shot():
 
 def test_reward_miss_then_cannot_take_other():
     env = InfoGridEnv(mode="reward", seed=1, lock_steps=4)
-    env.reset()
+    reset(env)
     env._correct_side = "L"
     env._cue_symbol = SYM_A.copy()
     # 近道で R（外れ）へ: 下, 下, 右
     for a in [_one_hot(3), _one_hot(3), _one_hot(1)]:
-        obs, reward, done, info = env.step(a)
+        obs, reward, done, info = step(env, a)
     assert info["position"] == REWARD_R
     assert reward == -0.5
     assert info["locked"] is True
     assert info["collected"] is True
     # locked 中に L へ行けない。
     for _ in range(4):
-        obs, reward, done, info = env.step(_one_hot(2))
+        obs, reward, done, info = step(env, _one_hot(2))
         assert info["position"] == REWARD_R
         assert reward == 0.0
     assert done is True
@@ -89,11 +90,11 @@ def test_reward_miss_then_cannot_take_other():
 
 def test_reward_timeout_without_collect():
     env = InfoGridEnv(mode="reward", seed=2, max_steps=5, lock_steps=4)
-    env.reset()
+    reset(env)
     # スタートで左を繰り返す。
     done = False
     for _ in range(5):
-        _, reward, done, info = env.step(_one_hot(0))
+        _, reward, done, info = step(env, _one_hot(0))
         assert reward == 0.0
         assert info["collected"] is False
     assert done is True
@@ -101,33 +102,33 @@ def test_reward_timeout_without_collect():
 
 def test_cue_symbol_matches_side():
     env = InfoGridEnv(mode="reward", seed=3)
-    env.reset()
+    reset(env)
     env._correct_side = "R"
     env._cue_symbol = SYM_B.copy()
     # 手がかりへ: 右, 右
-    env.step(_one_hot(1))
-    obs, _, _, info = env.step(_one_hot(1))
+    step(env, _one_hot(1))
+    obs, _, _, info = step(env, _one_hot(1))
     assert info["position"] == CUE
     assert np.allclose(obs["cell"], SYM_B)
 
 
 def test_no_reward_k_and_c():
     env = InfoGridEnv(mode="no_reward", seed=0)
-    env.reset()
+    reset(env)
     # K へ: 上, 上
-    env.step(_one_hot(2))
-    obs, reward, done, info = env.step(_one_hot(2))
+    step(env, _one_hot(2))
+    obs, reward, done, info = step(env, _one_hot(2))
     assert info["position"] == CELL_K
     assert np.allclose(obs["cell"], SYM_K)
     assert reward == 0.0
     assert info["first_visit"] == "K"
     assert done is True
 
-    env.reset()
+    reset(env)
     env._cue_symbol = SYM_A.copy()
     # C へ: 右, 右
-    env.step(_one_hot(1))
-    obs, reward, done, info = env.step(_one_hot(1))
+    step(env, _one_hot(1))
+    obs, reward, done, info = step(env, _one_hot(1))
     assert info["position"] == CELL_C
     assert np.allclose(obs["cell"], SYM_A)
     assert info["first_visit"] == "C"
@@ -136,10 +137,10 @@ def test_no_reward_k_and_c():
 
 def test_no_reward_neither():
     env = InfoGridEnv(mode="no_reward", seed=0, max_steps=8)
-    env.reset()
+    reset(env)
     done = False
     for _ in range(8):
-        _, _, done, info = env.step(_one_hot(0))  # 左へ壁打ち
+        _, _, done, info = step(env, _one_hot(0))  # 左へ壁打ち
         assert info["first_visit"] is None
     assert done is True
 

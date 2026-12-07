@@ -23,24 +23,23 @@ from __future__ import annotations
 import argparse
 import json
 import time
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Callable
 
 import equinox as eqx
 import jax
-import jax.numpy as jnp
 import numpy as np
 
-from active_inference.agent import Agent, step_latent_and_action
+from active_inference.agent import Agent
 from active_inference.config import Config
+from active_inference.envs.base import reset_obs, step_obs
 from active_inference.envs.cueworld_subtasks import (
     GymSubtaskEnv,
     make_communication_env,
     make_sanity_env,
 )
-from active_inference.spaces import action_dim, flatten_action
-from active_inference.train import train
+from active_inference.spaces import RESET_KEY
+from active_inference.train import collect_episode, train
 
 RESULTS_DIR = Path(__file__).resolve().parents[1] / "results" / "cueworld"
 
@@ -79,11 +78,11 @@ def record_tapes(args: argparse.Namespace, n_tapes: int, seed: int) -> list[Any]
     rng = np.random.default_rng(seed)
     tapes = []
     for _ in range(n_tapes):
-        env.reset(seed=int(rng.integers(0, 2**31 - 1)))
+        reset_obs(env, seed=int(rng.integers(0, 2**31 - 1)))
         seq = []
         done = False
         while not done:
-            obs, _, done, info = env.step(int(rng.integers(0, env.n_actions)))
+            obs, _, done, info = step_obs(env, int(rng.integers(0, env.n_actions)))
             if args.env == "sanity":
                 seq.append(obs["obs"])
             else:
@@ -93,7 +92,11 @@ def record_tapes(args: argparse.Namespace, n_tapes: int, seed: int) -> list[Any]
 
 
 class YokeEnv:
-    """reset のたびに録った列を1本選び、subtasks 側の yoke オプションで再生する。"""
+    """やり直しのたびに録った列を1本選び、subtasks 側の yoke オプションで再生する。
+
+    契約は DreamerV3 と同じ（envs/base.py）。やり直しになる step の前に、
+    包んだ環境の next_reset_options に列を入れる。
+    """
 
     def __init__(self, env: GymSubtaskEnv, tapes: list[Any], option_key: str, seed: int):
         self.env = env
@@ -104,13 +107,22 @@ class YokeEnv:
         self.n_actions = env.n_actions
         self._rng = np.random.default_rng(seed)
 
-    def reset(self, seed: int | None = None, options: dict | None = None):
-        tape = self.tapes[int(self._rng.integers(0, len(self.tapes)))]
-        opts = dict(options or {})
-        opts[self.option_key] = tape
-        return self.env.reset(seed=seed, options=opts)
+    @property
+    def info(self) -> dict[str, Any]:
+        return self.env.info
+
+    def seed(self, seed: int) -> None:
+        self.env.seed(seed)
 
     def step(self, action):
+        resetting = self.env._done or (
+            isinstance(action, dict) and bool(np.asarray(action.get(RESET_KEY, False)))
+        )
+        if resetting:
+            tape = self.tapes[int(self._rng.integers(0, len(self.tapes)))]
+            opts = dict(self.env.next_reset_options or {})
+            opts[self.option_key] = tape
+            self.env.next_reset_options = opts
         return self.env.step(action)
 
     def sample_action(self):
@@ -133,27 +145,27 @@ def maybe_yoke(env: GymSubtaskEnv, args: argparse.Namespace, seed: int):
 def build_config(args: argparse.Namespace) -> Config:
     """記号環境向けの小さめの設定。CLI で上書きしたものだけ変わる。"""
     c = Config(seed=args.seed)
-    c.deter_dim = args.deter_dim
-    c.stoch_dim = args.stoch_dim
-    c.stoch_type = args.stoch_type
-    c.hidden_dim = args.deter_dim
-    c.vec_units = 64
-    c.vec_layers = 2
-    c.batch_size = args.batch_size
-    c.seq_len = args.seq_len
-    c.horizon = args.horizon
-    c.candidate_count = args.candidate_count
-    c.action_mode = args.action_mode
-    c.efe_mode = args.efe_mode
-    c.epistemic_weight = args.epistemic_weight
-    c.pragmatic_weight = args.pragmatic_weight
-    c.random_initial = args.random_initial
-    c.random_episodes = args.random_episodes
-    c.collect_episodes = args.collect_episodes
-    c.n_rounds = args.rounds
-    c.train_ratio = args.train_ratio
-    c.buffer_capacity = args.buffer_capacity
-    c.replay_mode = "episode"
+    c = c.update(deter_dim=args.deter_dim)
+    c = c.update(stoch_dim=args.stoch_dim)
+    c = c.update(stoch_type=args.stoch_type)
+    c = c.update(hidden_dim=args.deter_dim)
+    c = c.update(vec_units=64)
+    c = c.update(vec_layers=2)
+    c = c.update(batch_size=args.batch_size)
+    c = c.update(seq_len=args.seq_len)
+    c = c.update(horizon=args.horizon)
+    c = c.update(candidate_count=args.candidate_count)
+    c = c.update(action_mode=args.action_mode)
+    c = c.update(efe_mode=args.efe_mode)
+    c = c.update(epistemic_weight=args.epistemic_weight)
+    c = c.update(pragmatic_weight=args.pragmatic_weight)
+    c = c.update(random_initial=args.random_initial)
+    c = c.update(random_episodes=args.random_episodes)
+    c = c.update(collect_episodes=args.collect_episodes)
+    c = c.update(n_rounds=args.rounds)
+    c = c.update(train_ratio=args.train_ratio)
+    c = c.update(buffer_capacity=args.buffer_capacity)
+    c = c.update(replay_mode="episode")
     return c
 
 
@@ -171,45 +183,23 @@ def run_eval_episode(
 ) -> tuple[list[dict[str, Any]], float, jax.Array]:
     """1エピソード回し、各ステップの (行動, 行動前の info, 行動後の info) を返す。
 
-    agent が None なら一様ランダム。学習はしない。
+    agent が None なら一様ランダム。学習はしない。収集ループと同じ Driver（collect_episode）で回し、
+    info は env.info をコールバックで読む。
     """
-    obs, info = env.reset(seed=int(rng.integers(0, 2**31 - 1)))
-    prev_info = info
-    state = agent.rssm.initial() if agent is not None else None
-    prev_action = jnp.zeros((action_dim(env.act_space),), dtype=jnp.float32)
-    is_first = jnp.bool_(True)
+    env.seed(int(rng.integers(0, 2**31 - 1)))
     steps: list[dict[str, Any]] = []
-    total = 0.0
-    done = False
-    while not done:
-        key, k_post, k_act = jax.random.split(key, 3)
-        if agent is None:
-            action = env.sample_action()
-            action_jax = {k: jnp.asarray(v) for k, v in action.items()}
-        else:
-            state, action_jax = step_latent_and_action(
-                agent,
-                state,
-                prev_action,
-                {k: jnp.asarray(v) for k, v in obs.items()},
-                k_post,
-                k_act,
-                is_first,
-                config.action_mode,
-                config.efe_mode,
-                config.horizon,
-                config.candidate_count,
-                config.epistemic_weight,
-                config.pragmatic_weight,
-            )
-            action = {k: np.asarray(v) for k, v in action_jax.items()}
-        obs, reward, done, info = env.step(action)
-        steps.append({"action": info["action"], "before": prev_info, "after": info})
-        total += reward
-        prev_info = info
-        prev_action = flatten_action(action_jax, env.act_space)
-        is_first = jnp.bool_(False)
-    return steps, total, key
+    prev: dict[str, Any] = {}
+
+    def watch(tran: dict[str, Any]) -> None:
+        info = dict(env.info)
+        if not tran["is_first"]:
+            steps.append({"action": info["action"], "before": prev["info"], "after": info})
+        prev["info"] = info
+
+    _, total, key = collect_episode(
+        env, agent, config, key, random=agent is None, callbacks=[watch]
+    )
+    return steps, float(total), key
 
 
 def _determined(args: argparse.Namespace, step: dict[str, Any]) -> bool:
@@ -368,7 +358,7 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
     result = {
         "name": name,
         "args": vars(args),
-        "config": {k: v for k, v in asdict(config).items() if k != "extras"},
+        "config": json.loads(json.dumps(dict(config))),
         "train_sec": round(train_sec, 1),
         "agent": res_agent,
         "random": res_random,

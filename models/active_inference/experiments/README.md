@@ -10,6 +10,8 @@ docker exec 58b43434f9b0 bash -c \
   "cd /workspace && PYTHONPATH=/workspace/models /opt/venv/bin/python -m active_inference.experiments.check_ig --mode all --seed 0"
 ```
 
+EFE の各項の検証（T 迷路・バンディット・Nav2D・Mountain Car と oracle の比較。`efe_sweep.py`、`efe_plot.py`）は [../EFE検証実験.md](../EFE検証実験.md) を参照。
+
 結果のまとめは [results/point1d_eval_report.md](../results/point1d_eval_report.md) と [results/ig_grid_eval_report.md](../results/ig_grid_eval_report.md)。
 
 | 実験 | 何を確かめるか | 情報利得 | 行動の出どころ | 状況 |

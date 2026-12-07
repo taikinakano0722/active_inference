@@ -9,6 +9,7 @@ import jax
 import jax.numpy as jnp
 import distrax
 
+from .components.latent import unimix_logits
 from .networks import GRUCell, MLP
 
 
@@ -30,6 +31,8 @@ class RSSM(eqx.Module):
     action_dim: int = eqx.field(static=True)
     embed_dim: int = eqx.field(static=True)
     min_std: float = eqx.field(static=True)
+    # カテゴリ潜在に混ぜる一様分布の割合。0 なら混ぜない（ガウス潜在では使わない）。
+    unimix: float = eqx.field(static=True)
 
     def __init__(
         self,
@@ -42,6 +45,7 @@ class RSSM(eqx.Module):
         stoch_classes: int = 32,
         min_std: float = 0.1,
         key: jax.Array | None = None,
+        unimix: float = 0.0,
     ):
         if key is None:
             key = jax.random.PRNGKey(0)
@@ -55,6 +59,9 @@ class RSSM(eqx.Module):
         self.stoch_type = stoch_type
         self.stoch_classes = int(stoch_classes)
         self.min_std = float(min_std)
+        if not 0.0 <= unimix < 1.0:
+            raise ValueError("unimix は 0 以上 1 未満にしてください。")
+        self.unimix = float(unimix)
 
         stoch_flat = self._stoch_flat_dim()
         self.rnn_in = eqx.nn.Linear(action_dim + stoch_flat, hidden_dim, key=k1)
@@ -99,11 +106,13 @@ class RSSM(eqx.Module):
         return stoch.reshape(-1)
 
     def _stats_to_dist(self, stats: jnp.ndarray) -> distrax.Distribution:
+        """ネットの生の出力 → 分布。カテゴリのときはここで unimix を混ぜる。"""
         if self.stoch_type == "gaussian":
             mean, raw_std = jnp.split(stats, 2, axis=-1)
             std = softplus_std(raw_std, self.min_std)
             return distrax.MultivariateNormalDiag(loc=mean, scale_diag=std)
         logits = stats.reshape(self.stoch_dim, self.stoch_classes)
+        logits = unimix_logits(logits, self.unimix)
         # 各 stoch 変数は独立な Categorical。Independent でまとめる。
         return distrax.Independent(distrax.OneHotCategorical(logits=logits), 1)
 
@@ -281,4 +290,31 @@ class RSSM(eqx.Module):
         return self.deter_dim + self._stoch_flat_dim()
 
     def dist_from_stats(self, stats: jnp.ndarray) -> distrax.Distribution:
-        return self._stats_to_dist(stats)
+        """_dist_stats の値（分布のパラメータ）から分布を作り直す。unimix は混ぜ直さない。
+
+        ガウスは (平均, 標準偏差)、カテゴリは unimix を混ぜたあとの対数確率。
+        """
+        if self.stoch_type == "gaussian":
+            mean, std = jnp.split(stats, 2, axis=-1)
+            return distrax.MultivariateNormalDiag(loc=mean, scale_diag=std)
+        logits = stats.reshape(self.stoch_dim, self.stoch_classes)
+        return distrax.Independent(distrax.OneHotCategorical(logits=logits), 1)
+
+    def posterior_from_embed(
+        self, deter: jnp.ndarray, obs_embed: jnp.ndarray
+    ) -> distrax.Distribution:
+        """決まった deter と観測の埋め込みから事後分布を作る。想像の中の情報利得で使う。"""
+        x = jnp.concatenate(
+            [deter, obs_embed.astype(jnp.float32).reshape(-1)], axis=-1
+        )
+        return self._stats_to_dist(self.posterior_net(x))
+
+    def prior_from_deter(self, deter: jnp.ndarray) -> distrax.Distribution:
+        return self._stats_to_dist(self.prior_net(deter))
+
+    @property
+    def stats_dim(self) -> int:
+        """_dist_stats の長さ。"""
+        if self.stoch_type == "gaussian":
+            return 2 * self.stoch_dim
+        return self.stoch_dim * self.stoch_classes
