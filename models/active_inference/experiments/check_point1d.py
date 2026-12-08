@@ -27,44 +27,44 @@ from active_inference.train import train
 def _world_config(base: Config) -> Config:
     """世界モデル段階用。候補モードで WM だけ更新し、1周目は一様サンプル。"""
     config = deepcopy(base)
-    config.random_initial = True
-    config.action_mode = "candidate"
-    config.n_rounds = 1
-    config.epistemic_weight = 0.0
-    config.efe_mode = "entropy"
-    config.horizon = 4
-    config.candidate_count = 81
+    config = config.update(random_initial=True)
+    config = config.update(action_mode="candidate")
+    config = config.update(n_rounds=1)
+    config = config.update(epistemic_weight=0.0)
+    config = config.update(efe_mode="entropy")
+    config = config.update(horizon=4)
+    config = config.update(candidate_count=81)
     # 1歩先予測がベースラインを下回るまで、収集と更新を厚めにする。
-    config.random_episodes = 100
-    config.train_ratio = 64.0
-    config.free_nats = 0.25
+    config = config.update(random_episodes=100)
+    config = config.update(train_ratio=64.0)
+    config = config.update(free_nats=0.25)
     return config
 
 
 def _policy_config(base: Config) -> Config:
     """方策追加学習用。渡した agent の重みから続ける。"""
     config = deepcopy(base)
-    config.random_initial = False
-    config.action_mode = "policy"
-    config.efe_mode = "entropy"
-    config.epistemic_weight = 0.0
-    config.n_rounds = 6
-    config.random_episodes = 20
-    config.collect_episodes = 20
-    config.train_ratio = 64.0
-    config.free_nats = 0.25
-    config.horizon = 4
-    config.candidate_count = 81
+    config = config.update(random_initial=False)
+    config = config.update(action_mode="policy")
+    config = config.update(efe_mode="entropy")
+    config = config.update(epistemic_weight=0.0)
+    config = config.update(n_rounds=6)
+    config = config.update(random_episodes=20)
+    config = config.update(collect_episodes=20)
+    config = config.update(train_ratio=64.0)
+    config = config.update(free_nats=0.25)
+    config = config.update(horizon=4)
+    config = config.update(candidate_count=81)
     return config
 
 
 def _eval_config(base: Config) -> Config:
     """評価時の EFE 設定。実用項だけを見る。"""
     config = deepcopy(base)
-    config.epistemic_weight = 0.0
-    config.efe_mode = "entropy"
-    config.horizon = 4
-    config.candidate_count = 81
+    config = config.update(epistemic_weight=0.0)
+    config = config.update(efe_mode="entropy")
+    config = config.update(horizon=4)
+    config = config.update(candidate_count=81)
     return config
 
 

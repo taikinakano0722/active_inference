@@ -48,30 +48,30 @@ EVAL_WEIGHTS = [0.0, 0.1, 0.5, 1.0, 2.0]
 def make_ig_config(seed: int, mode: str) -> Config:
     """格子向けの小さめ設定。ストリームバッファ、候補モード、KL。"""
     config = Config(seed=seed)
-    config.deter_dim = 64
-    config.stoch_dim = 16
-    config.hidden_dim = 64
-    config.vec_units = 32
-    config.vec_layers = 2
-    config.batch_size = 16
+    config = config.update(deter_dim=64)
+    config = config.update(stoch_dim=16)
+    config = config.update(hidden_dim=64)
+    config = config.update(vec_units=32)
+    config = config.update(vec_layers=2)
+    config = config.update(batch_size=16)
     # ストリームなので境目をまたげる長さ。報酬版の成功は最長 9 歩、打ち切り 20 歩。
-    config.seq_len = 16
-    config.horizon = 4
-    config.candidate_count = 256
-    config.action_mode = "candidate"
-    config.efe_mode = "kl"
-    config.epistemic_weight = COLLECT_EPISTEMIC_WEIGHT
-    config.pragmatic_weight = 1.0
-    config.replay_mode = "stream"
-    config.stream_capacity = 100_000
-    config.train_ratio = 64.0
-    config.free_nats = 0.25
-    config.random_initial = False
-    config.n_rounds = 1
+    config = config.update(seq_len=16)
+    config = config.update(horizon=4)
+    config = config.update(candidate_count=256)
+    config = config.update(action_mode="candidate")
+    config = config.update(efe_mode="kl")
+    config = config.update(epistemic_weight=COLLECT_EPISTEMIC_WEIGHT)
+    config = config.update(pragmatic_weight=1.0)
+    config = config.update(replay_mode="stream")
+    config = config.update(stream_capacity=100_000)
+    config = config.update(train_ratio=64.0)
+    config = config.update(free_nats=0.25)
+    config = config.update(random_initial=False)
+    config = config.update(n_rounds=1)
     # train() は使わず自前で集めるが、検証用に置いておく。
-    config.random_episodes = 1
-    config.collect_episodes = 1
-    config.extras = {"ig_mode": mode}
+    config = config.update(random_episodes=1)
+    config = config.update(collect_episodes=1)
+    config = config.update(extras={"ig_mode": mode})
     return config
 
 
@@ -143,9 +143,9 @@ def collect_model_episodes(
 ) -> tuple[list[dict[str, Any]], jax.Array]:
     """候補モードでモデル自身に集めさせる。"""
     cfg = deepcopy(config)
-    cfg.action_mode = "candidate"
-    cfg.efe_mode = "kl"
-    cfg.epistemic_weight = COLLECT_EPISTEMIC_WEIGHT
+    cfg = cfg.update(action_mode="candidate")
+    cfg = cfg.update(efe_mode="kl")
+    cfg = cfg.update(epistemic_weight=COLLECT_EPISTEMIC_WEIGHT)
     episodes: list[dict[str, Any]] = []
     for _ in range(n_episodes):
         key, k_ep = jax.random.split(key)

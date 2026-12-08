@@ -1,0 +1,4 @@
+{"configs": ["tmaze"], "seed": 0, "episodes": 200, "train_ratio": "64", "steps": 494, "updates": 164, "time_s": 17.1, "sens": -0.002914285403676331, "sens_std": 0.01571672630903905, "acc": 0.4375, "nocue": 0.01119247975293547}
+{"configs": ["tmaze"], "seed": 0, "episodes": 200, "train_ratio": "512", "steps": 494, "updates": 1317, "time_s": 17.9, "sens": 1.546779127093032, "sens_std": 0.6542258529812297, "acc": 0.984375, "nocue": 0.4407262634995277}
+{"configs": ["tmaze"], "seed": 0, "episodes": 200, "train_ratio": "2048", "steps": 494, "updates": 5269, "time_s": 52.3, "sens": 1.5034939670586027, "sens_std": 0.4549930598450337, "acc": 0.984375, "nocue": 0.28739886108087376}
+{"configs": ["tmaze"], "seed": 0, "episodes": 200, "train_ratio": "8192", "steps": 494, "updates": 21077, "time_s": 189.8, "sens": 1.6407555709592998, "sens_std": 0.7276221450689759, "acc": 0.953125, "nocue": 0.2619409409853688}

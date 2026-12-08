@@ -1,0 +1,31 @@
+name,agent,cond,data,seed,swap,score,cue,tv,decoy,success,regret,noisy,best,dist,max_pos,reach,excess,episodes
+oracle_prag_s0,oracle,prag,-,0,False,62.36,nan,nan,nan,nan,40.3,0,0,nan,nan,nan,nan,30
+oracle_prag_s1,oracle,prag,-,1,False,99.47,nan,nan,nan,nan,0,0,1,nan,nan,nan,nan,30
+oracle_prag_s2,oracle,prag,-,2,False,100.9,nan,nan,nan,nan,0,0,1,nan,nan,nan,nan,30
+oracle_param_s0,oracle,param,-,0,False,102.5,nan,nan,nan,nan,0.2,0,0.995,nan,nan,nan,nan,30
+oracle_param_s1,oracle,param,-,1,False,99.47,nan,nan,nan,nan,0,0,1,nan,nan,nan,nan,30
+oracle_param_s2,oracle,param,-,2,False,100.9,nan,nan,nan,nan,0,0,1,nan,nan,nan,nan,30
+oracle_bug_s0,oracle,bug,-,0,False,65.95,nan,nan,nan,nan,50,1,0,nan,nan,nan,nan,30
+oracle_bug_s1,oracle,bug,-,1,False,46.79,nan,nan,nan,nan,50,1,0,nan,nan,nan,nan,30
+oracle_bug_s2,oracle,bug,-,2,False,55.48,nan,nan,nan,nan,50,1,0,nan,nan,nan,nan,30
+oracle_swap_f0.0_s0,oracle,swap f=0.0,-,0,True,98.81,nan,nan,nan,nan,3.85,0,0.945,nan,nan,nan,nan,30
+oracle_swap_f0.0_s1,oracle,swap f=0.0,-,1,True,95.97,nan,nan,nan,nan,3.5,0,0.95,nan,nan,nan,nan,30
+oracle_swap_f0.0_s2,oracle,swap f=0.0,-,2,True,98.11,nan,nan,nan,nan,2.8,0,0.96,nan,nan,nan,nan,30
+oracle_swap_f0.01_s0,oracle,swap f=0.01,-,0,True,101.8,nan,nan,nan,nan,0.9,0,0.985,nan,nan,nan,nan,30
+oracle_swap_f0.01_s1,oracle,swap f=0.01,-,1,True,93.57,nan,nan,nan,nan,5.9,0,0.905,nan,nan,nan,nan,30
+oracle_swap_f0.01_s2,oracle,swap f=0.01,-,2,True,94.16,nan,nan,nan,nan,6.75,0,0.865,nan,nan,nan,nan,30
+model_prag_self_s0,model,prag,self,0,False,102.3,nan,nan,nan,nan,10.6,0.115,0.775,nan,nan,nan,nan,30
+model_prag_self_s1,model,prag,self,1,False,78.49,nan,nan,nan,nan,22.1,0.43,0.555,nan,nan,nan,nan,30
+model_prag_self_s2,model,prag,self,2,False,106.5,nan,nan,nan,nan,14.65,0.235,0.7,nan,nan,nan,nan,30
+model_param_self_s0,model,param,self,0,False,101.2,nan,nan,nan,nan,10.95,0.155,0.765,nan,nan,nan,nan,30
+model_param_self_s1,model,param,self,1,False,99.12,nan,nan,nan,nan,15.05,0.285,0.695,nan,nan,nan,nan,30
+model_param_self_s2,model,param,self,2,False,97.43,nan,nan,nan,nan,5.6,0.055,0.885,nan,nan,nan,nan,30
+model_bug_self_s0,model,bug,self,0,False,96.44,nan,nan,nan,nan,12.35,0.1,0.795,nan,nan,nan,nan,30
+model_bug_self_s1,model,bug,self,1,False,84.58,nan,nan,nan,nan,12.8,0.125,0.76,nan,nan,nan,nan,30
+model_bug_self_s2,model,bug,self,2,False,104.3,nan,nan,nan,nan,3.4,0.02,0.92,nan,nan,nan,nan,30
+model_swap_f0.0_self_s0,model,swap f=0.0,self,0,True,93.56,nan,nan,nan,nan,6.1,0.01,0.88,nan,nan,nan,nan,30
+model_swap_f0.0_self_s1,model,swap f=0.0,self,1,True,86.46,nan,nan,nan,nan,30.95,0.26,0.46,nan,nan,nan,nan,30
+model_swap_f0.0_self_s2,model,swap f=0.0,self,2,True,99.79,nan,nan,nan,nan,11.55,0.02,0.795,nan,nan,nan,nan,30
+model_swap_f0.01_self_s0,model,swap f=0.01,self,0,True,93.56,nan,nan,nan,nan,6.1,0.01,0.88,nan,nan,nan,nan,30
+model_swap_f0.01_self_s1,model,swap f=0.01,self,1,True,86.46,nan,nan,nan,nan,30.95,0.26,0.46,nan,nan,nan,nan,30
+model_swap_f0.01_self_s2,model,swap f=0.01,self,2,True,99.79,nan,nan,nan,nan,11.55,0.02,0.795,nan,nan,nan,nan,30

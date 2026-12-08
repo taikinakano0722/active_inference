@@ -2,6 +2,10 @@
 
 報酬版は 3x5、報酬なし版は 3x3。行動は上下左右の 4 つ。
 外壁の外へ出る行動は、その場に留まる。
+
+契約は DreamerV3 と同じ（envs/base.py）。obs = env.step({"action": ..., "reset": ...})。
+報酬を取って動けない時間が終わったとき、K / C に着いたときは終端（is_terminal も真）。
+max_steps に届いたときは打ち切り（is_last だけ真）。付帯情報（位置など）は env.info。
 """
 
 from __future__ import annotations
@@ -10,6 +14,7 @@ from typing import Any, Literal
 
 import numpy as np
 
+from active_inference.envs.base import ResetStepEnv
 from active_inference.spaces import Space
 
 # 行動番号: 0=左, 1=右, 2=上, 3=下
@@ -34,7 +39,7 @@ CELL_K = (0, 2)
 CELL_C = (2, 0)
 
 
-class InfoGridEnv:
+class InfoGridEnv(ResetStepEnv):
     """情報利得の評価用格子。mode で報酬版と報酬なし版を切り替える。"""
 
     def __init__(
@@ -58,26 +63,24 @@ class InfoGridEnv:
             self.max_steps = 8 if max_steps is None else int(max_steps)
 
         self._rng = np.random.default_rng(seed)
-        self.obs_space: dict[str, Space] = {
+        self._obs_spaces: dict[str, Space] = {
             "cell": Space(np.float32, (3,)),
         }
-        self.act_space: dict[str, Space] = {
+        self._act_spaces: dict[str, Space] = {
             "action": Space(np.float32, (4,), discrete=True, n=4),
         }
 
         self._x = 0
         self._y = 0
-        self._step = 0
+        self._t = 0
         self._done = True
+        self._info = {}
         self._correct_side: Literal["L", "R"] = "L"
         self._cue_symbol = SYM_A.copy()
         self._locked = False
         self._lock_remaining = 0
         self._collected = False
         self._first_visit: str | None = None
-
-    def seed(self, seed: int) -> None:
-        self._rng = np.random.default_rng(seed)
 
     @property
     def position(self) -> tuple[int, int]:
@@ -123,12 +126,9 @@ class InfoGridEnv:
             idx = int(action.reshape(-1)[0])
         return int(np.clip(idx, 0, 3))
 
-    def reset(self, seed: int | None = None) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
-        if seed is not None:
-            self.seed(seed)
+    def _reset(self) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
         self._x, self._y = START
-        self._step = 0
-        self._done = False
+        self._t = 0
         self._locked = False
         self._lock_remaining = 0
         self._collected = False
@@ -140,37 +140,38 @@ class InfoGridEnv:
             self._correct_side = "R"
             self._cue_symbol = SYM_B.copy()
         info = {
-            "is_first": True,
             "position": (self._x, self._y),
             "correct_side": self._correct_side,
             "first_visit": None,
+            "bumped": False,
+            "locked": False,
+            "collected": False,
         }
         return self._obs(), info
 
-    def step(
+    def _step(
         self, action: np.ndarray | dict[str, np.ndarray]
-    ) -> tuple[dict[str, np.ndarray], float, bool, dict[str, Any]]:
-        if self._done:
-            raise RuntimeError("エピソード終了後に step が呼ばれました。reset してください。")
-
+    ) -> tuple[dict[str, np.ndarray], float, bool, bool, dict[str, Any]]:
         idx = self._action_to_idx(action)
         dx, dy = _DELTA[idx]
         bumped = False
         reward = 0.0
+        done = False
+        terminal = False
 
         if self._locked:
             # 報酬を得たあとは動けない。報酬は 0。
             self._lock_remaining -= 1
-            self._step += 1
+            self._t += 1
             if self._lock_remaining <= 0:
-                self._done = True
+                done = terminal = True
         else:
             nx, ny = self._x + dx, self._y + dy
             if not self._in_bounds(nx, ny):
                 bumped = True
                 nx, ny = self._x, self._y
             self._x, self._y = nx, ny
-            self._step += 1
+            self._t += 1
 
             if self.mode == "reward":
                 pos = (self._x, self._y)
@@ -180,23 +181,21 @@ class InfoGridEnv:
                     self._collected = True
                     self._locked = True
                     self._lock_remaining = self.lock_steps
-                if self._step >= self.max_steps and not self._locked:
-                    self._done = True
+                if self._t >= self.max_steps and not self._locked:
+                    done = True
             else:
                 # no_reward: 報酬は常に 0。K か C に着いたら終わる。
                 pos = (self._x, self._y)
                 if pos == CELL_K:
                     self._first_visit = "K"
-                    self._done = True
+                    done = terminal = True
                 elif pos == CELL_C:
                     self._first_visit = "C"
-                    self._done = True
-                elif self._step >= self.max_steps:
-                    self._done = True
+                    done = terminal = True
+                elif self._t >= self.max_steps:
+                    done = True
 
         info = {
-            "is_first": False,
-            "is_last": self._done,
             "position": (self._x, self._y),
             "bumped": bumped,
             "locked": self._locked,
@@ -204,7 +203,45 @@ class InfoGridEnv:
             "first_visit": self._first_visit,
             "collected": self._collected,
         }
-        return self._obs(), float(reward), self._done, info
+        return self._obs(), float(reward), done, terminal, info
 
-    def sample_action(self) -> dict[str, np.ndarray]:
-        return {k: v.sample(self._rng) for k, v in self.act_space.items()}
+    def _logs(self, info: dict[str, Any]) -> dict[str, float]:
+        x, y = info["position"]
+        at_cue = (x, y) == (CUE if self.mode == "reward" else CELL_C)
+        return {
+            "x": float(x),
+            "y": float(y),
+            "at_cue": float(at_cue),
+            "correct_left": float(self._correct_side == "L"),
+            "bumped": float(info["bumped"]),
+        }
+
+    def render(self) -> np.ndarray:
+        """1 マス 8 画素。自分は白、手がかりは青、報酬マス（正解は緑・不正解は赤）、K は黄。"""
+        cell = 8
+        w = self.x_max - self.x_min + 1
+        h = self.y_max - self.y_min + 1
+        img = np.full((h * cell, w * cell, 3), 40, dtype=np.uint8)
+
+        def paint(pos, color):
+            x, y = pos
+            if not self._in_bounds(x, y):
+                return
+            r = (self.y_max - y) * cell
+            c = (x - self.x_min) * cell
+            img[r + 1 : r + cell - 1, c + 1 : c + cell - 1] = color
+
+        if self.mode == "reward":
+            paint(CUE, (60, 60, 220))
+            good = REWARD_L if self._correct_side == "L" else REWARD_R
+            bad = REWARD_R if self._correct_side == "L" else REWARD_L
+            paint(good, (40, 180, 40))
+            paint(bad, (180, 40, 40))
+        else:
+            paint(CELL_C, (60, 60, 220))
+            paint(CELL_K, (200, 200, 40))
+        x, y = self._x, self._y
+        r = (self.y_max - y) * cell
+        c = (x - self.x_min) * cell
+        img[r + 2 : r + cell - 2, c + 2 : c + cell - 2] = (255, 255, 255)
+        return img

@@ -1,83 +1,187 @@
-"""デフォルト設定。形状の数値は環境の空間が正本であり、ここには書かない。"""
+"""設定。DreamerV3 の main.py と同じく configs.yaml と elements.Flags で組み立てる。
+
+- 既定値は configs.yaml の defaults だけに書く（ここには書かない）。
+- `Config(**上書き)` は defaults に上書きした設定を返す。既存のテストと実験の書き方を残すため。
+- `make_config("ブロック", ..., **上書き)` は defaults の上に名前付きブロックを順に重ねる。
+- `parse_args(argv)` は `--configs a b` と `--key value` を読む（train.py の main が使う）。
+
+Config は elements.Config の派生で、変更できない。値を変えるときは
+`config = config.update(horizon=4)` や `config.update({"efe.param_ig": "bald_cat"})`。
+ハッシュ可能なので、eqx.filter_jit の static な引数にそのまま渡せる。
+"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import functools
+from pathlib import Path
+from typing import Any, Sequence
+
+import elements
+
+CONFIGS_PATH = Path(__file__).resolve().parent / "configs.yaml"
+
+from .efe.names import PARAM_IG_KINDS, STATE_IG_ALIASES, resolve_state_ig  # noqa: E402,F401
+
+VECTOR_HEADS = (
+    "fixed_gauss",
+    "learned_gauss",
+    "binned_cat",
+    "symlog_mse",
+    "categorical",
+    "bernoulli",
+)
+IMAGE_HEADS = ("fixed_gauss", "learned_gauss", "binned_cat", "bernoulli")
+ACTION_MODES = ("policy", "candidate", "actor_critic")
 
 
-@dataclass
-class Config:
-    # RSSM
-    deter_dim: int = 200
-    stoch_dim: int = 30
-    stoch_type: str = "gaussian"  # "gaussian" | "categorical"
-    stoch_classes: int = 32  # categorical のとき
-    hidden_dim: int = 200
+@functools.lru_cache(maxsize=None)
+def _load_yaml_text(path: str) -> str:
+    return Path(path).read_text(encoding="utf-8")
 
-    # Encoder / Decoder
-    vec_layers: int = 2
-    vec_units: int = 128
-    img_depths: tuple[int, ...] = (32, 64, 128, 256)
-    img_kernel: int = 4
 
-    # EFE
-    efe_mode: str = "entropy"  # "entropy" | "kl"
-    epistemic_weight: float = 1.0
-    pragmatic_weight: float = 1.0
+def load_blocks(path: str | Path = CONFIGS_PATH) -> dict[str, dict]:
+    """configs.yaml のすべてのブロックを辞書で返す。"""
+    from ruamel.yaml import YAML
 
-    # 行動
-    action_mode: str = "policy"  # "policy" | "candidate"
-    candidate_count: int = 256
-    horizon: int = 5
-    actor_entropy: float = 1e-4
-    # 方策ヘッド。DreamerV3 の policy に合わせ、最終層を小さくして最初はほぼ一様にする。
-    # unimix は学習中も残る一様分布の混合。連続の標準偏差は正規化空間 [-1, 1] での幅。
-    policy_outscale: float = 0.01
-    policy_unimix: float = 0.01
-    policy_min_std: float = 0.1
-    policy_max_std: float = 1.0
+    return YAML(typ="safe").load(_load_yaml_text(str(path)))
 
-    # 学習
-    lr: float = 3e-4
-    policy_lr: float = 8e-5
-    grad_clip: float = 100.0
-    batch_size: int = 32
-    seq_len: int = 50
-    free_nats: float = 1.0
-    # dyn は事前側、rep は事後側への KL の係数。DreamerV3 の loss_scales に合わせる。
-    dyn_scale: float = 1.0
-    rep_scale: float = 0.1
-    kl_scale: float = 1.0
-    # ※ 現在は EFE の和に掛かっていない。将来割引を入れるときの予約。
-    gamma: float = 0.99
 
-    # 環境ループ
-    # 収集量は周ごとに別に指定する。1周目は空のバッファを埋めるため、2周目以降より多くすることが多い。
-    # episodes が 1 以上のときは、その本数だけエピソードを終端まで集める。
-    # 0 のときだけ steps を使い、合計ステップ数で収集量を指定する。
-    # その場合、done が来ればそこでチャンクを区切り、残りのステップは次のエピソードで集める。
-    # random_initial が真のときだけ、1周目の行動は環境の一様サンプル。
-    # 偽なら、1周目から select_action（方策モードなら方策、候補モードなら候補列）。
-    random_initial: bool = False
-    random_episodes: int = 20
-    random_steps: int = 0
-    # 2周目以降の収集量。行動は select_action。
-    collect_episodes: int = 5
-    collect_steps: int = 0
-    # 収集と更新を繰り返す周回数。更新そのものは各チャンクのあと、train_ratio に従って行う。
-    n_rounds: int = 1
-    # replay_mode が "episode" のとき、残す記録の本数。1本は環境をやり直してから終わるまでの系列。
-    buffer_capacity: int = 1000
-    # "episode": 1本ずつ保存し、満杯なら古い1本を捨てる。1本の途中に終わりはない。
-    # "stream": ステップを1本の列につなぎ、stream_capacity を超えたら古いステップから捨てる。
-    replay_mode: str = "episode"
-    # replay_mode が "stream" のとき、列に残すステップ数の上限。
-    stream_capacity: int = 100_000
-    # 新しい環境ステップ 1 に対し、リプレイから何ステップ分を学習に使うか。
-    # 更新 1 回が使う量は batch_size * seq_len。端数は次のチャンクへ持ち越す。
-    # 系列を切れるようになる前のステップは、この比に含めない。
-    train_ratio: float = 32.0
-    seed: int = 0
+class Config(elements.Config):
+    """変更できない設定。属性でもドットの付いたキーでも読める（config.efe.param_ig）。
 
-    # 追加の任意キー
-    extras: dict = field(default_factory=dict)
+    位置引数なしで呼ぶと defaults に上書きする（Config(horizon=4)）。
+    位置引数に辞書を渡すと、その辞書そのものを設定にする（elements.Config の内部が使う）。
+    """
+
+    def __init__(self, *args, **kwargs):
+        if args:
+            super().__init__(*args, **kwargs)
+            return
+        base = load_blocks()["defaults"]
+        super().__init__(base)
+        if kwargs:
+            updated = self.update(kwargs)
+            super().__init__(dict(updated))
+
+    def update(self, *args, **kwargs) -> "Config":
+        """elements.Config.update と同じ。ただし extras.* だけは新しいキーを足せる。"""
+        inputs = self._flatten(dict(*args, **kwargs))
+        extras = {k: v for k, v in inputs.items() if k.startswith("extras.")}
+        known = {k: v for k, v in inputs.items() if not k.startswith("extras.")}
+        result = super().update(known) if known else type(self)(dict(self))
+        if extras:
+            flat = result.flat
+            flat.update(extras)
+            result = type(self)(flat)
+        return result
+
+    def __hash__(self) -> int:  # 変更できないので、平坦化した中身でハッシュを取る
+        return hash(tuple(sorted((k, _hashable(v)) for k, v in self.flat.items())))
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, elements.Config):
+            return NotImplemented
+        return self.flat == other.flat
+
+    def __ne__(self, other: object) -> bool:
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    def __deepcopy__(self, memo) -> "Config":
+        return type(self)(dict(self))
+
+    # --- よく使う解釈 ---
+
+    # プロパティ名は設定のキーとぶつからない名前にする（入れ子の Config にも同じクラスが使われるため）。
+    @property
+    def state_ig_kind(self) -> str:
+        """efe_mode を内部の名前（none, prior_entropy, kl_mean, kl_mc, kl_mc_embed, latent_kl）にする。"""
+        return resolve_state_ig(self["efe_mode"])
+
+    @property
+    def extras(self) -> dict:
+        try:
+            return dict(self["extras"])
+        except KeyError:
+            return {}
+
+
+def _hashable(v: Any) -> Any:
+    if isinstance(v, list):
+        return tuple(v)
+    return v
+
+
+def make_config(*names: str, **overrides: Any) -> Config:
+    """defaults の上に、名前付きブロックを順に重ね、最後に overrides で上書きする。"""
+    blocks = load_blocks()
+    config = Config(blocks["defaults"])
+    for name in names:
+        if name not in blocks:
+            raise KeyError(f"configs.yaml にブロック {name} がありません。")
+        config = config.update(blocks[name])
+    if overrides:
+        config = config.update(overrides)
+    validate_config(config)
+    return config
+
+
+def parse_args(argv: Sequence[str] | None = None) -> Config:
+    """DreamerV3 の main.py と同じ順で、コマンドライン引数から設定を作る。"""
+    blocks = load_blocks()
+    parsed, other = elements.Flags(configs=["defaults"]).parse_known(argv)
+    config = Config(blocks["defaults"])
+    for name in parsed.configs:
+        if name not in blocks:
+            raise KeyError(f"configs.yaml にブロック {name} がありません。")
+        config = config.update(blocks[name])
+    config = Config(dict(elements.Flags(config).parse(other)))
+    validate_config(config)
+    return config
+
+
+def validate_config(config: Config) -> None:
+    """組み合わせられない選択肢を、学習を始める前に弾く。"""
+    resolve_state_ig(config.efe_mode)
+    if config.efe.param_ig not in PARAM_IG_KINDS:
+        raise ValueError(f"未知の efe.param_ig: {config.efe.param_ig}。使える値: {PARAM_IG_KINDS}")
+    if config.stoch_type not in ("gaussian", "categorical"):
+        raise ValueError(f"未知の stoch_type: {config.stoch_type}")
+    if config.efe.param_ig in ("jrd", "opax") and config.stoch_type != "gaussian":
+        raise ValueError(f"efe.param_ig={config.efe.param_ig} はガウス潜在（stoch_type=gaussian）用です。")
+    if config.efe.param_ig in ("bald_cat", "bald_cat_mc") and config.stoch_type != "categorical":
+        raise ValueError(
+            f"efe.param_ig={config.efe.param_ig} はカテゴリ潜在（stoch_type=categorical）用です。"
+        )
+    if config.obs_head.vector not in VECTOR_HEADS:
+        raise ValueError(f"未知の obs_head.vector: {config.obs_head.vector}。使える値: {VECTOR_HEADS}")
+    if config.obs_head.image not in IMAGE_HEADS:
+        raise ValueError(f"未知の obs_head.image: {config.obs_head.image}。使える値: {IMAGE_HEADS}")
+    if config.reward_head not in ("normal", "twohot"):
+        raise ValueError(f"未知の reward_head: {config.reward_head}")
+    if config.action_mode not in ACTION_MODES:
+        raise ValueError(f"action_mode は {ACTION_MODES} のどれかにしてください。受け取った値: {config.action_mode}")
+    if config.planner.kind not in ("candidate", "cem"):
+        raise ValueError(f"未知の planner.kind: {config.planner.kind}")
+    if config.ensemble.size < 2 and config.efe.param_ig != "none":
+        raise ValueError("パラメータの情報利得には ensemble.size >= 2 が必要です。")
+    ens = config.ensemble
+    if ens.prior_scale < 0:
+        raise ValueError(f"ensemble.prior_scale は 0 以上にしてください: {ens.prior_scale}")
+    if not 0.0 < ens.bootstrap_keep <= 1.0:
+        raise ValueError(f"ensemble.bootstrap_keep は 0 より大きく 1 以下にしてください: {ens.bootstrap_keep}")
+    if ens.prior_units < 0 or ens.prior_layers < 0:
+        raise ValueError("ensemble.prior_units と prior_layers は 0 以上にしてください（0 は units / layers と同じ）。")
+    if config.efe.param_ig == "mc_dropout" and (ens.prior_scale > 0 or ens.bootstrap_keep < 1.0):
+        raise ValueError("mc_dropout には ensemble.prior_scale と bootstrap_keep は使えません（EnsembleHead 専用）。")
+    if config.efe.kl_samples < 1:
+        raise ValueError("efe.kl_samples は 1 以上にしてください。")
+    run = config.run
+    if run.agent not in ("model", "oracle"):
+        raise ValueError(f"run.agent は model か oracle: {run.agent}")
+    if run.pretrain not in ("none", "random", "scripted"):
+        raise ValueError(f"run.pretrain は none / random / scripted のどれか: {run.pretrain}")
+    if run.agent == "oracle" and run.shadow_oracle:
+        raise ValueError("run.shadow_oracle はモデルが行動するとき（run.agent=model）だけ使えます。")
+    if config.oracle.state_ig not in ("point", "marginal"):
+        raise ValueError(f"oracle.state_ig は point か marginal: {config.oracle.state_ig}")

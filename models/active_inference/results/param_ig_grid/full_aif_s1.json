@@ -1,0 +1,205 @@
+{
+  "condition": "full_aif",
+  "seed": 1,
+  "elapsed_sec": 27.280136346817017,
+  "rounds": [
+    {
+      "round": 1,
+      "cells_per_episode": 6.25,
+      "cells_cumulative": 12,
+      "return": 0.0,
+      "cue_visit_rate": 0.25
+    },
+    {
+      "round": 2,
+      "cells_per_episode": 4.75,
+      "cells_cumulative": 14,
+      "return": 1.0,
+      "cue_visit_rate": 0.25
+    },
+    {
+      "round": 3,
+      "cells_per_episode": 4.25,
+      "cells_cumulative": 14,
+      "return": -0.125,
+      "cue_visit_rate": 0.0
+    },
+    {
+      "round": 4,
+      "cells_per_episode": 6.25,
+      "cells_cumulative": 14,
+      "return": 0.0,
+      "cue_visit_rate": 0.5
+    },
+    {
+      "round": 5,
+      "cells_per_episode": 6.25,
+      "cells_cumulative": 14,
+      "return": 0.125,
+      "cue_visit_rate": 0.25
+    },
+    {
+      "round": 6,
+      "cells_per_episode": 5.25,
+      "cells_cumulative": 14,
+      "return": -0.5,
+      "cue_visit_rate": 0.0
+    },
+    {
+      "round": 7,
+      "cells_per_episode": 5.5,
+      "cells_cumulative": 15,
+      "return": 0.375,
+      "cue_visit_rate": 0.0
+    },
+    {
+      "round": 8,
+      "cells_per_episode": 5.25,
+      "cells_cumulative": 15,
+      "return": 0.0,
+      "cue_visit_rate": 0.0
+    },
+    {
+      "round": 9,
+      "cells_per_episode": 6.5,
+      "cells_cumulative": 15,
+      "return": -0.375,
+      "cue_visit_rate": 0.5
+    },
+    {
+      "round": 10,
+      "cells_per_episode": 5.75,
+      "cells_cumulative": 15,
+      "return": 0.25,
+      "cue_visit_rate": 0.0
+    },
+    {
+      "round": 11,
+      "cells_per_episode": 6.5,
+      "cells_cumulative": 15,
+      "return": -0.5,
+      "cue_visit_rate": 0.0
+    },
+    {
+      "round": 12,
+      "cells_per_episode": 4.5,
+      "cells_cumulative": 15,
+      "return": -0.5,
+      "cue_visit_rate": 0.0
+    }
+  ],
+  "ensemble_loss_first": 44.42344665527344,
+  "ensemble_loss_last": 28.327592849731445,
+  "final_ig": {
+    "param_ig_mean": 0.006245379336178303,
+    "param_ig_first_step": 0.018964648246765137,
+    "param_ig_last_step": 0.001867502462118864
+  },
+  "config": {
+    "seed": 1,
+    "logdir": "",
+    "deter_dim": 64,
+    "stoch_dim": 16,
+    "stoch_type": "categorical",
+    "stoch_classes": 16,
+    "hidden_dim": 64,
+    "unimix": 0.01,
+    "vec_layers": 2,
+    "vec_units": 32,
+    "img_depths": [
+      32,
+      64,
+      128,
+      256
+    ],
+    "img_kernel": 4,
+    "obs_head": {
+      "vector": "learned_gauss",
+      "image": "fixed_gauss",
+      "min_std": 0.05,
+      "max_std": 1.0,
+      "beta_nll": 0.5,
+      "bins": 32,
+      "vec_low": -1.0,
+      "vec_high": 1.0
+    },
+    "reward_head": "normal",
+    "reward_bins": 255,
+    "efe_mode": "kl_mc",
+    "epistemic_weight": 1.0,
+    "pragmatic_weight": 1.0,
+    "efe": {
+      "param_ig": "bald_cat",
+      "param_weight": 1.0,
+      "kl_samples": 8,
+      "bald_samples": 64,
+      "opax_log": true,
+      "opax_aleatoric": true
+    },
+    "ensemble": {
+      "size": 5,
+      "units": 128,
+      "layers": 2,
+      "dropout": 0.1,
+      "loss_scale": 1.0
+    },
+    "aux": {
+      "units": 128,
+      "layers": 2,
+      "embed_scale": 1.0,
+      "latent_kl_scale": 1.0
+    },
+    "action_mode": "candidate",
+    "candidate_count": 256,
+    "horizon": 4,
+    "planner": {
+      "kind": "candidate",
+      "cem_iters": 4,
+      "cem_elites": 16,
+      "cem_smooth": 0.1
+    },
+    "actor_entropy": 0.0001,
+    "policy_outscale": 0.01,
+    "policy_unimix": 0.01,
+    "policy_min_std": 0.1,
+    "policy_max_std": 1.0,
+    "actor_critic": {
+      "lam": 0.95,
+      "disc": 0.99,
+      "critic_head": "normal",
+      "slow_rate": 0.02,
+      "slow_reg": 1.0,
+      "actent": 0.0003,
+      "retnorm_rate": 0.01,
+      "retnorm_limit": 1.0
+    },
+    "lr": 0.0003,
+    "policy_lr": 8e-05,
+    "grad_clip": 100.0,
+    "batch_size": 16,
+    "seq_len": 16,
+    "free_nats": 0.25,
+    "dyn_scale": 1.0,
+    "rep_scale": 0.1,
+    "kl_scale": 1.0,
+    "gamma": 0.99,
+    "random_initial": true,
+    "random_episodes": 4,
+    "random_steps": 0,
+    "collect_episodes": 4,
+    "collect_steps": 0,
+    "n_rounds": 12,
+    "buffer_capacity": 1000,
+    "replay_mode": "stream",
+    "stream_capacity": 100000,
+    "train_ratio": 128.0,
+    "env": {
+      "name": "info_grid",
+      "discrete": true,
+      "max_steps": 0,
+      "max_speed": 0.1,
+      "image_size": 32,
+      "mode": "reward"
+    }
+  }
+}

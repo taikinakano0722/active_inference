@@ -17,6 +17,9 @@ class ReplayBuffer:
     def __init__(self, capacity: int = 1000):
         self.capacity = int(capacity)
         self._episodes: list[dict[str, Any]] = []
+        # 各エピソードの先頭ステップの通し番号。容量で捨てても振り直さない（sid に使う）。
+        self._sid0: list[int] = []
+        self._next_sid = 0
 
     def __len__(self) -> int:
         return len(self._episodes)
@@ -45,8 +48,11 @@ class ReplayBuffer:
                 "終わりは最後のステップだけにしてください。"
             )
         self._episodes.append(episode)
+        self._sid0.append(self._next_sid)
+        self._next_sid += len(dones)
         if len(self._episodes) > self.capacity:
             self._episodes = self._episodes[-self.capacity :]
+            self._sid0 = self._sid0[-self.capacity :]
 
     def sample_paths(
         self,
@@ -60,12 +66,14 @@ class ReplayBuffer:
           act: dict[str, np.ndarray]  (n_paths, n_steps, ...)
           rew: np.ndarray             (n_paths, n_steps)
           reset: np.ndarray           (n_paths, n_steps)  切り出しの先頭は常に True
+          sid: np.ndarray             (n_paths, n_steps)  各ステップの通し番号（ブートストラップのマスク用）
         """
         if not self._episodes:
             raise RuntimeError("リプレイが空です。")
         rng = rng or np.random.default_rng()
         # 十分な長さのエピソードだけを対象にする。
-        valid = [ep for ep in self._episodes if len(ep["rew"]) >= n_steps]
+        valid_idx = [i for i, ep in enumerate(self._episodes) if len(ep["rew"]) >= n_steps]
+        valid = [self._episodes[i] for i in valid_idx]
         if not valid:
             raise RuntimeError(
                 f"長さ {n_steps} 以上のエピソードがありません。"
@@ -78,9 +86,11 @@ class ReplayBuffer:
         batch_act = {k: [] for k in act_keys}
         batch_rew = []
         batch_reset = []
+        batch_sid = []
 
         for _ in range(n_paths):
-            ep = valid[int(rng.integers(0, len(valid)))]
+            j = int(rng.integers(0, len(valid)))
+            ep = valid[j]
             t_max = len(ep["rew"]) - n_steps + 1
             start = int(rng.integers(0, t_max))
             end = start + n_steps
@@ -97,12 +107,14 @@ class ReplayBuffer:
             resets = np.zeros((n_steps,), dtype=bool)
             resets[0] = True
             batch_reset.append(resets)
+            batch_sid.append(self._sid0[valid_idx[j]] + np.arange(start, end, dtype=np.int64))
 
         return {
             "obs": {k: np.stack(v, axis=0) for k, v in batch_obs.items()},
             "act": {k: np.stack(v, axis=0) for k, v in batch_act.items()},
             "rew": np.stack(batch_rew, axis=0),
             "reset": np.stack(batch_reset, axis=0),
+            "sid": np.stack(batch_sid, axis=0),
         }
 
 
@@ -128,6 +140,8 @@ class StreamReplayBuffer:
         self._rew: list[float] = []
         self._done: list[bool] = []
         self._is_first: list[bool] = []
+        # 列の先頭ステップの通し番号。古いものを捨てるたびに進める（sid に使う）。
+        self._first_sid = 0
 
     def __len__(self) -> int:
         return len(self._rew)
@@ -186,6 +200,7 @@ class StreamReplayBuffer:
         del self._rew[:n]
         del self._done[:n]
         del self._is_first[:n]
+        self._first_sid += n
 
     def sample_paths(
         self,
@@ -201,6 +216,7 @@ class StreamReplayBuffer:
           reset: np.ndarray           (n_paths, n_steps)
             切り出しの先頭は常に True。
             区間の中で is_first が真のステップも True。
+          sid: np.ndarray             (n_paths, n_steps)  各ステップの通し番号
         """
         if len(self._rew) < n_steps:
             raise RuntimeError(
@@ -213,6 +229,7 @@ class StreamReplayBuffer:
         batch_act = {k: [] for k in act_keys}
         batch_rew = []
         batch_reset = []
+        batch_sid = []
         n_starts = len(self._rew) - n_steps + 1
 
         for _ in range(n_paths):
@@ -230,10 +247,12 @@ class StreamReplayBuffer:
             resets = np.asarray(self._is_first[start:end], dtype=bool).copy()
             resets[0] = True
             batch_reset.append(resets)
+            batch_sid.append(self._first_sid + np.arange(start, end, dtype=np.int64))
 
         return {
             "obs": {k: np.stack(v, axis=0) for k, v in batch_obs.items()},
             "act": {k: np.stack(v, axis=0) for k, v in batch_act.items()},
             "rew": np.stack(batch_rew, axis=0),
             "reset": np.stack(batch_reset, axis=0),
+            "sid": np.stack(batch_sid, axis=0),
         }

@@ -6,12 +6,15 @@ train.py が呼ぶ処理は、このファイルに関数として並んでい�
   実データの系列を事後状態にし、観測の再構成・報酬の予測・事前と事後の KL を足す。
 - 学習（方策）: policy_loss を make_policy_step が1回更新する。
   事後状態から未来を想像し、期待自由エネルギーが小さくなるよう方策だけを動かす。
+  action_mode が actor_critic のときは planners/actor_critic.py の損失で方策と critic を更新する。
+- 計器と補助の頭（ensemble、embed_head、latent_kl_head）は世界モデルの損失に足して一緒に学習する。
+  入力と教師の勾配を止めるので、世界モデル本体の学習には影響しない。
 - 環境との1ステップ: get_posterior_state で観測を状態に畳み、select_action で1手出す。
   候補モードと方策モードの分岐は select_action にある。
   収集ループは step_latent_and_action でこの2つを1つの JIT にする。毎ステップ
   グラフを組み直さないため。
 
-ネットワークの中身（RSSM の prior / posterior、EFE の式）は rssm.py と efe.py にある。
+ネットワークの中身（RSSM の prior / posterior、EFE の式）は rssm.py と efe/ にある。
 ここはそれらをバッチと時間に広げ、損失と更新にまとめる場所である。
 """
 
@@ -24,13 +27,19 @@ import jax
 import jax.numpy as jnp
 import optax
 
+from .components.ensemble import DropoutHead, EnsembleHead
+from .components.heads import ScalarHead
 from .config import Config
 from .decoder import ObsDecoder, RewardDecoder
-from .efe import compute_efe_from_parts, evaluate_action_sequence
+from .efe.core import EFESettings, ensemble_input, imagine_step
+from .efe.terms import EFETerms
 from .encoder import Encoder
-from .policy import CandidatePlanner, PolicyNet
+from .networks import MLP
+from .planners.actor_critic import actor_critic_loss, update_slow_critic
+from .planners.candidate import CandidatePlanner
+from .policy import PolicyNet
 from .rssm import RSSM
-from .spaces import Space, action_dim, flatten_action
+from .spaces import Space, action_dim, agent_act_space, flatten_action
 
 
 class Agent(eqx.Module):
@@ -42,6 +51,12 @@ class Agent(eqx.Module):
     reward_decoder: 潜在状態 → 報酬の分布。損失にも、行動選択の実用項にも使う。
     policy:         潜在状態 → 行動分布。方策モードのときだけ行動の出どころになる。
 
+    設定によって、次の部品も作る（使わないときは None）。
+    ensemble:       efe.param_ig が none 以外。(h, z, a) → 次の事後 z' を当てる K 個の計器
+    embed_head:     efe_mode が kl_mc_embed。潜在 → エンコーダの埋め込みの予測
+    latent_kl_head: efe_mode が latent_kl。潜在 → KL(事後‖事前) の予測（LBS）
+    critic, slow_critic, retnorm: action_mode が actor_critic。価値、その移動平均、return 正規化の統計
+
     act_space と obs_space は配列ではないので static。勾配の対象に入らない。
     """
 
@@ -52,6 +67,12 @@ class Agent(eqx.Module):
     policy: PolicyNet
     act_space: dict[str, Space] = eqx.field(static=True)
     obs_space: dict[str, Space] = eqx.field(static=True)
+    ensemble: EnsembleHead | DropoutHead | None = None
+    embed_head: MLP | None = None
+    latent_kl_head: ScalarHead | None = None
+    critic: ScalarHead | None = None
+    slow_critic: ScalarHead | None = None
+    retnorm: jnp.ndarray | None = None
 
     @classmethod
     def create(
@@ -67,6 +88,8 @@ class Agent(eqx.Module):
         RSSM の feature_dim（deter と stoch を結合した長さ）が
         両デコーダと方策ネットの入力になる。乱数キーは部品ごとに分ける。
         """
+        # 環境の空間には reset と reward / is_* が入っている（DreamerV3 の契約）。エージェントには渡さない。
+        act_space = agent_act_space(act_space)
         k1, k2, k3, k4, k5 = jax.random.split(key, 5)
         encoder = Encoder(
             obs_space,
@@ -86,8 +109,10 @@ class Agent(eqx.Module):
             stoch_type=config.stoch_type,
             stoch_classes=config.stoch_classes,
             key=k2,
+            unimix=config.unimix,
         )
         feat_dim = rssm.feature_dim()
+        oh = config.obs_head
         obs_decoder = ObsDecoder(
             obs_space,
             feat_dim=feat_dim,
@@ -96,9 +121,24 @@ class Agent(eqx.Module):
             img_depths=config.img_depths,
             img_kernel=config.img_kernel,
             key=k3,
+            vector_head=oh.vector,
+            image_head=oh.image,
+            head_options=dict(
+                bins=oh.bins,
+                low=oh.vec_low,
+                high=oh.vec_high,
+                min_std=oh.min_std,
+                max_std=oh.max_std,
+                beta_nll=oh.beta_nll,
+            ),
         )
         reward_decoder = RewardDecoder(
-            feat_dim, hidden_dim=config.hidden_dim, layers=2, key=k4
+            feat_dim,
+            hidden_dim=config.hidden_dim,
+            layers=2,
+            key=k4,
+            kind=config.reward_head,
+            bins=config.reward_bins,
         )
         policy = PolicyNet(
             feat_dim,
@@ -111,6 +151,8 @@ class Agent(eqx.Module):
             outscale=config.policy_outscale,
             key=k5,
         )
+        # 追加の部品の乱数は fold_in で分ける。上の 5 つの初期値は今までと同じになる。
+        extra = _create_extra_parts(config, rssm, encoder, feat_dim, adim, key)
         return cls(
             encoder=encoder,
             rssm=rssm,
@@ -119,7 +161,56 @@ class Agent(eqx.Module):
             policy=policy,
             act_space=act_space,
             obs_space=obs_space,
+            **extra,
         )
+
+
+def _create_extra_parts(config, rssm: RSSM, encoder: Encoder, feat_dim: int, adim: int, key) -> dict:
+    parts: dict[str, Any] = {}
+    param_ig = config.efe.param_ig
+    state_ig = config.state_ig_kind
+    ens = config.ensemble
+    if param_ig != "none":
+        common = dict(
+            in_dim=feat_dim + adim,
+            stoch_dim=rssm.stoch_dim,
+            latent=rssm.stoch_type,
+            classes=rssm.stoch_classes,
+            size=ens.size,
+            units=ens.units,
+            layers=ens.layers,
+            min_std=rssm.min_std,
+            unimix=max(rssm.unimix, 1e-3),
+            key=jax.random.fold_in(key, 101),
+        )
+        if param_ig == "mc_dropout":
+            parts["ensemble"] = DropoutHead(rate=ens.dropout, **common)
+        else:
+            parts["ensemble"] = EnsembleHead(
+                prior_scale=ens.prior_scale,
+                prior_units=ens.prior_units,
+                prior_layers=ens.prior_layers,
+                **common,
+            )
+    if state_ig == "kl_mc_embed":
+        parts["embed_head"] = MLP(
+            feat_dim, encoder.embed_dim, config.aux.units, config.aux.layers,
+            key=jax.random.fold_in(key, 102),
+        )
+    if state_ig == "latent_kl":
+        parts["latent_kl_head"] = ScalarHead(
+            feat_dim, config.aux.units, config.aux.layers, key=jax.random.fold_in(key, 103)
+        )
+    if config.action_mode == "actor_critic":
+        ac = config.actor_critic
+        critic = ScalarHead(
+            feat_dim, config.hidden_dim, 3, kind=ac.critic_head,
+            bins=config.reward_bins, key=jax.random.fold_in(key, 104),
+        )
+        parts["critic"] = critic
+        parts["slow_critic"] = critic
+        parts["retnorm"] = jnp.zeros((2,), jnp.float32)
+    return parts
 
 
 def _batch_encode(encoder: Encoder, obs: dict[str, jnp.ndarray]) -> jnp.ndarray:
@@ -166,6 +257,7 @@ def _world_model_forward(
     reset: jnp.ndarray,
     config: Config,
     key: jax.Array,
+    sid: jnp.ndarray | None = None,
 ) -> tuple[jnp.ndarray, dict[str, jnp.ndarray], dict[str, jnp.ndarray]]:
     """実系列を1回 observe し、損失と各時刻の outs を返す。
 
@@ -207,10 +299,11 @@ def _world_model_forward(
     )
 
     def decode_loss_t(deter, stoch, obs_t, rew_t):
-        # 1時刻分。潜在状態を1本の特徴にし、観測と報酬の負の対数尤度を返す。
+        # 1時刻分。潜在状態を1本の特徴にし、観測と報酬の損失を返す。
+        # 観測の損失は分布ごと（fixed_gauss なら負の対数尤度、learned_gauss なら β-NLL）。
         state = {"deter": deter, "stoch": stoch}
         feat = agent.rssm.feature(state)
-        recon = -agent.obs_decoder.log_prob(feat, obs_t)
+        recon = agent.obs_decoder.loss(feat, obs_t)
         rew_lp = -agent.reward_decoder(feat).log_prob(rew_t)
         return recon, rew_lp
 
@@ -230,9 +323,13 @@ def _world_model_forward(
     recon_loss = recon_losses.mean()
     rew_loss = rew_losses.mean()
     kl_mean = kl_loss.mean()
-    total = recon_loss + rew_loss + kl_mean
+    wm_total = recon_loss + rew_loss + kl_mean
+    # 計器と補助の頭の損失も同じ勾配で学習する。loss/total は以前と比べられるよう世界モデルだけの値にする。
+    aux_total, aux_metrics = _aux_losses(agent, outs, actions, embeds, reset, config, key, sid)
+    total = wm_total + aux_total
     metrics = {
-        "loss/total": total,
+        "loss/total": wm_total,
+        "loss/aux": aux_total,
         "loss/recon": recon_loss,
         "loss/reward": rew_loss,
         "loss/kl": kl_mean,
@@ -240,8 +337,70 @@ def _world_model_forward(
         "loss/rep": (config.kl_scale * config.rep_scale * kl_rep).mean(),
         "state/prior_entropy": outs["prior_entropy"].mean(),
         "state/post_entropy": outs["post_entropy"].mean(),
+        **aux_metrics,
     }
     return total, metrics, outs
+
+
+def _aux_losses(agent, outs, actions, embeds, reset, config, key, sid=None):
+    """計器と補助の頭の損失。入力と教師は勾配を止めるので、世界モデル本体には効かない。
+
+    ensemble:       (s_{t-1}, a_t) → 事後 z_t。reset の時刻は前の状態が無いので除く。
+                    ensemble.bootstrap_keep < 1 のときは、遷移ごとに固定したマスクで
+                    各メンバーが使うデータを変える（Osband 2018 の ensemble_buffer）。
+                    マスクはリプレイの通し番号 sid から決めるので、同じ遷移には毎回同じマスクが出る。
+    embed_head:     事後の潜在 s_t → エンコーダの埋め込み e_t（二乗誤差）
+    latent_kl_head: 事後の潜在 s_t → KL(事後‖事前)_t（LBS の内的報酬）
+    """
+    sg = jax.lax.stop_gradient
+    total = jnp.float32(0.0)
+    metrics: dict[str, jnp.ndarray] = {}
+    if agent.embed_head is not None or agent.latent_kl_head is not None:
+        feats = jax.vmap(jax.vmap(agent.rssm.feature))(
+            sg({"deter": outs["deter"], "stoch": outs["stoch"]})
+        )  # (B, T, F)
+    if agent.ensemble is not None and outs["deter"].shape[1] > 1:
+        prev = sg({"deter": outs["deter"][:, :-1], "stoch": outs["stoch"][:, :-1]})
+        x = jax.vmap(jax.vmap(lambda st, a: ensemble_input(agent.rssm, st, a)))(
+            prev, sg(actions[:, 1:])
+        )
+        target = sg(outs["post_stats"][:, 1:])
+        B, T1 = target.shape[:2]
+        k_ens = jax.random.fold_in(key, 7)
+        keys = jax.random.split(k_ens, B * T1).reshape((B, T1) + k_ens.shape)
+        mask = 1.0 - reset[:, 1:].astype(jnp.float32)
+        keep = float(config.ensemble.bootstrap_keep)
+        if keep < 1.0:
+            if sid is None:
+                raise ValueError("ensemble.bootstrap_keep < 1 には、バッチの sid（リプレイの通し番号）が必要です。")
+            boot_key = jax.random.fold_in(jax.random.PRNGKey(config.seed), 0xB007)
+            K = agent.ensemble.size
+            sids = sid[:, 1:].astype(jnp.uint32)
+            boot = jax.vmap(jax.vmap(
+                lambda i: jax.random.bernoulli(jax.random.fold_in(boot_key, i), keep, (K,))
+            ))(sids).astype(jnp.float32)  # (B, T-1, K)
+            ce = jax.vmap(jax.vmap(agent.ensemble.member_loss))(x, target)  # (B, T-1, K)
+            w = boot * mask[..., None]
+            ens_loss = (ce * w).sum() / jnp.maximum(w.sum(), 1.0)
+            metrics["ensemble/mask_frac"] = w.sum() / jnp.maximum(mask.sum() * K, 1.0)
+        else:
+            per = jax.vmap(jax.vmap(agent.ensemble.loss))(x, target, keys)
+            ens_loss = (per * mask).sum() / jnp.maximum(mask.sum(), 1.0)
+        total = total + config.ensemble.loss_scale * ens_loss
+        metrics["loss/ensemble"] = ens_loss
+    if agent.embed_head is not None:
+        pred = jax.vmap(jax.vmap(agent.embed_head))(feats)
+        embed_loss = 0.5 * jnp.square(pred - sg(embeds)).sum(-1).mean()
+        total = total + config.aux.embed_scale * embed_loss
+        metrics["loss/embed_head"] = embed_loss
+    if agent.latent_kl_head is not None:
+        lp = jax.vmap(jax.vmap(lambda f, k: agent.latent_kl_head(f).log_prob(k)))(
+            feats, sg(outs["kl"])
+        )
+        lkl_loss = -lp.mean()
+        total = total + config.aux.latent_kl_scale * lkl_loss
+        metrics["loss/latent_kl_head"] = lkl_loss
+    return total, metrics
 
 
 def world_model_loss(
@@ -252,6 +411,7 @@ def world_model_loss(
     reset: jnp.ndarray,
     config: Config,
     key: jax.Array,
+    sid: jnp.ndarray | None = None,
 ) -> tuple[jnp.ndarray, dict[str, jnp.ndarray]]:
     """実データの系列に対する世界モデルの損失。小さいほどよい。
 
@@ -263,7 +423,7 @@ def world_model_loss(
     この和が、変分自由エネルギーに相当する学習目標である。
     """
     total, metrics, _outs = _world_model_forward(
-        agent, obs, act, rew, reset, config, key
+        agent, obs, act, rew, reset, config, key, sid
     )
     return total, metrics
 
@@ -276,6 +436,7 @@ def world_model_loss_and_starts(
     reset: jnp.ndarray,
     config: Config,
     key: jax.Array,
+    sid: jnp.ndarray | None = None,
 ) -> tuple[jnp.ndarray, dict[str, jnp.ndarray], dict[str, jnp.ndarray]]:
     """世界モデル損失と、同じ observe の末尾事後状態を返す。
 
@@ -283,7 +444,7 @@ def world_model_loss_and_starts(
     方策勾配を流さない。
     """
     total, metrics, outs = _world_model_forward(
-        agent, obs, act, rew, reset, config, key
+        agent, obs, act, rew, reset, config, key, sid
     )
     starts = {
         "deter": jax.lax.stop_gradient(outs["deter"][:, -1]),
@@ -309,13 +470,15 @@ def policy_loss(
       3. 進んだ状態の予測報酬と事前エントロピーから、その時刻の EFE を出す。
     損失に入れるのは、この EFE をホライズン分足した値。
 
-    ここは常に epistemic_kl=None で EFE を計算する。efe_mode が "kl" のときは
-    ここで止める。想像中に KL を毎回入れると重いため、kl は候補モード向け。
+    各時刻の EFE の項は efe/core.py の imagine_step で計算する（状態とパラメータの情報利得を含む）。
+    efe_mode が "kl"（旧方式）のときは止める。想像の各歩で平均の観測をエンコードし直すのは
+    重く、旧方式は候補モード向けだったため。kl_mc などは重くても使える（計算量に注意）。
     """
-    if config.efe_mode == "kl":
+    settings = EFESettings.from_config(config)
+    if settings.state_ig == "kl_mean":
         raise ValueError(
-            "policy_loss は想像の各歩で KL を計算しないため、"
-            "efe_mode は 'entropy' にしてください。"
+            "policy_loss は想像の各歩で旧方式の KL を計算しないため、"
+            "efe_mode は 'kl' 以外（'entropy' や 'kl_mc' など）にしてください。"
             "kl は候補モードの行動選択で使います。"
         )
     B = start_states["deter"].shape[0]
@@ -333,16 +496,12 @@ def policy_loss(
             logp = dist.log_prob(action)
             ent = dist.entropy()
             # 想像なので posterior ではなく prior。観測の埋め込みは渡さない。
-            st2, prior_dist = agent.rssm.prior(st, action, k_prior)
-            feat2 = agent.rssm.feature(st2)
-            rew_mean = agent.reward_decoder(feat2).mean()
-            efe = compute_efe_from_parts(
-                rew_mean, prior_dist.entropy(), None, config
-            )
-            return (st2, key), (efe, logp, ent)
+            st2, terms = imagine_step(agent, st, action, settings, k_prior)
+            efe = settings.g(terms)
+            return (st2, key), (efe, logp, ent, terms)
 
         # scan の入力系列は無い。length=horizon の回数だけ step を回す。
-        (_, _), (efes, logps, ents) = jax.lax.scan(
+        (_, _), (efes, logps, ents, terms) = jax.lax.scan(
             step, (state, k_roll), None, length=config.horizon
         )
         total_efe = jnp.sum(efes)
@@ -358,13 +517,16 @@ def policy_loss(
             loss = total_efe
         # エントロピー項は行動分布を少し広げ、同じ行動ばかり出すのを抑える。
         loss = loss - config.actor_entropy * jnp.sum(ents)
-        return loss, total_efe
+        return loss, (total_efe, terms)
 
-    losses, efes = jax.vmap(one)(start_states, keys)
+    losses, (efes, terms) = jax.vmap(one)(start_states, keys)
     loss = losses.mean()
     metrics = {
         "policy/loss": loss,
         "policy/efe": efes.mean(),
+        "efe/prag": terms.prag.mean(),
+        "efe/state_ig": terms.state_ig.mean(),
+        "efe/param_ig": terms.param_ig.mean(),
     }
     return loss, metrics
 
@@ -390,6 +552,7 @@ def make_wm_step(config: Config):
             batch["reset"],
             config,
             key,
+            batch.get("sid"),
         )
 
     @eqx.filter_jit
@@ -440,22 +603,26 @@ def make_policy_step(config: Config):
     return optimizer, step
 
 
+_WORLD_MODEL_PARTS = (
+    "encoder",
+    "rssm",
+    "obs_decoder",
+    "reward_decoder",
+    "ensemble",
+    "embed_head",
+    "latent_kl_head",
+    "slow_critic",
+    "retnorm",
+)
+
+
 def _stop_world_model(agent: Agent) -> Agent:
-    """方策損失用に、世界モデル側の配列の勾配を止めたコピーを返す。"""
+    """方策損失用に、世界モデル側（計器と補助の頭を含む）の配列の勾配を止めたコピーを返す。"""
+    names = [n for n in _WORLD_MODEL_PARTS if getattr(agent, n) is not None]
     return eqx.tree_at(
-        lambda a: (
-            a.encoder,
-            a.rssm,
-            a.obs_decoder,
-            a.reward_decoder,
-        ),
+        lambda a: tuple(getattr(a, n) for n in names),
         agent,
-        (
-            jax.tree.map(jax.lax.stop_gradient, agent.encoder),
-            jax.tree.map(jax.lax.stop_gradient, agent.rssm),
-            jax.tree.map(jax.lax.stop_gradient, agent.obs_decoder),
-            jax.tree.map(jax.lax.stop_gradient, agent.reward_decoder),
-        ),
+        tuple(jax.tree.map(jax.lax.stop_gradient, getattr(agent, n)) for n in names),
     )
 
 
@@ -490,6 +657,7 @@ def make_joint_step(config: Config):
                 batch["reset"],
                 config,
                 k_wm,
+                batch.get("sid"),
             )
             # has_aux は (loss, aux) の2要素。metrics と starts は1つの aux にまとめる。
             return loss, (metrics, starts)
@@ -502,16 +670,32 @@ def make_joint_step(config: Config):
         )
         agent = eqx.apply_updates(agent, wm_updates)
 
-        def pol_fn(agent_):
-            return policy_loss(_stop_world_model(agent_), starts, config, k_pol)
+        if config.action_mode == "actor_critic":
+            # 方策と critic を同じ損失で更新する。return 正規化の統計と slow critic は勾配ではなく代入で進める。
+            def pol_fn(agent_):
+                loss, (metrics, stats) = actor_critic_loss(
+                    _stop_world_model(agent_), starts, config, k_pol
+                )
+                return loss, (metrics, stats)
 
-        (pol_loss, pol_metrics), pol_grads = eqx.filter_value_and_grad(
-            pol_fn, has_aux=True
-        )(agent)
+            (pol_loss, (pol_metrics, new_stats)), pol_grads = eqx.filter_value_and_grad(
+                pol_fn, has_aux=True
+            )(agent)
+        else:
+            def pol_fn(agent_):
+                return policy_loss(_stop_world_model(agent_), starts, config, k_pol)
+
+            (pol_loss, pol_metrics), pol_grads = eqx.filter_value_and_grad(
+                pol_fn, has_aux=True
+            )(agent)
+            new_stats = None
         pol_updates, pol_opt_state = pol_optimizer.update(
             pol_grads, pol_opt_state, eqx.filter(agent, eqx.is_inexact_array)
         )
         agent = eqx.apply_updates(agent, pol_updates)
+        if new_stats is not None:
+            agent = eqx.tree_at(lambda a: a.retnorm, agent, new_stats)
+            agent = update_slow_critic(agent, float(config.actor_critic.slow_rate))
         metrics = {
             **wm_metrics,
             **pol_metrics,
@@ -550,51 +734,19 @@ def get_posterior_state(
     return post
 
 
-class _ActionSettings:
-    """行動選択が読む設定だけを持つ。
-
-    Config は dataclass なので JAX が pytree とみなし、extras の dict で
-    JIT のトレースが止まる。ここは pytree にしない。
-    """
-
-    def __init__(
-        self,
-        action_mode: str,
-        efe_mode: str,
-        horizon: int,
-        candidate_count: int,
-        epistemic_weight: float,
-        pragmatic_weight: float,
-    ):
-        self.action_mode = action_mode
-        self.efe_mode = efe_mode
-        self.horizon = horizon
-        self.candidate_count = candidate_count
-        self.epistemic_weight = epistemic_weight
-        self.pragmatic_weight = pragmatic_weight
-
-
 def _action_vector(
     agent: Agent,
     state: dict[str, jnp.ndarray],
-    config: Config | _ActionSettings,
+    config: Config,
     key: jax.Array,
 ) -> tuple[jnp.ndarray, dict[str, Any]]:
     """事後状態から行動ベクトルを1つ返す。numpy には変換しない。"""
     if config.action_mode == "candidate":
         planner = CandidatePlanner()
-        action_vec, info = planner.plan(
-            agent.rssm,
-            agent.reward_decoder,
-            agent.encoder,
-            agent.obs_decoder,
-            state,
-            agent.act_space,
-            config,
-            key,
-        )
+        action_vec, info = planner.plan(agent, state, agent.act_space, config, key)
         return action_vec.astype(jnp.float32), info
 
+    # policy と actor_critic は方策ネットから引く。
     feat = agent.rssm.feature(state)
     dist = agent.policy(feat)
     action = dist.sample(seed=key)
@@ -611,15 +763,51 @@ def select_action(
 
     config.action_mode で出どころが分かれる。評価に使う EFE の関数は同じで、
     行動列を誰が作るかだけが違う。
-    - "candidate": 行動空間から horizon 長の列を作り、EFE の和が最小の列の先頭を返す。
-      方策ネットの重みは見ない。
-    - "policy": 方策ネットの分布から行動を1つサンプルする。想像はここでは回さない。
+    - "candidate": 行動空間から horizon 長の列を作り（planner.kind が cem なら CEM で絞り込み）、
+      EFE の和が最小の列の先頭を返す。方策ネットの重みは見ない。
+    - "policy" / "actor_critic": 方策ネットの分布から行動を1つサンプルする。想像はここでは回さない。
     返り値は環境が受け取る行動辞書。最初のモデルは行動キーが1つ。
     収集ループは、この関数ではなく step_latent_and_action を使う。
     """
     act_key = next(iter(agent.act_space.keys()))
     action_vec, info = _action_vector(agent, state, config, key)
     return {act_key: np_from_jax(action_vec)}, info
+
+
+def _log_terms_enabled(config: Config) -> bool:
+    try:
+        return bool(config.run.log_terms)
+    except (AttributeError, KeyError):
+        return True
+
+
+def _efe_outs(
+    agent: Agent,
+    state: dict[str, jnp.ndarray],
+    action_vec: jnp.ndarray,
+    info: dict[str, Any],
+    config: Config,
+    key: jax.Array,
+) -> dict[str, jnp.ndarray]:
+    """行動を選んだときの EFE の各項（記録用）。キーは efe/*。
+
+    efe/prag, efe/state_ig, efe/param_ig, efe/g は、選んだ列のホライズン分の和（候補モード）。
+    *_first はそのうち実行する先頭 1 歩の値。方策モードでは、引いた行動で想像を 1 歩進めた値で、
+    和と先頭は同じ。run.log_terms が偽なら、方策モードでは計算しない（空の辞書）。
+    """
+    settings = EFESettings.from_config(config)
+    if config.action_mode == "candidate":
+        total, first = info["best_terms"], info["first_terms"]
+    else:
+        if not _log_terms_enabled(config):
+            return {}
+        _, terms = imagine_step(agent, state, action_vec, settings, key)
+        total = first = terms._asdict()
+    outs = {f"efe/{k}": jnp.asarray(v, jnp.float32) for k, v in total.items()}
+    outs.update({f"efe/{k}_first": jnp.asarray(v, jnp.float32) for k, v in first.items()})
+    outs["efe/g"] = settings.g(EFETerms(**total))
+    outs["efe/g_first"] = settings.g(EFETerms(**first))
+    return outs
 
 
 @eqx.filter_jit
@@ -631,33 +819,24 @@ def step_latent_and_action(
     key_post: jax.Array,
     key_act: jax.Array,
     is_first: jnp.ndarray,
-    action_mode: str,
-    efe_mode: str,
-    horizon: int,
-    candidate_count: int,
-    epistemic_weight: float,
-    pragmatic_weight: float,
-) -> tuple[dict[str, jnp.ndarray], dict[str, jnp.ndarray]]:
-    """観測1件から事後状態と行動を返す。収集ループの1手。
+    config: Config,
+) -> tuple[dict[str, jnp.ndarray], dict[str, jnp.ndarray], dict[str, jnp.ndarray]]:
+    """観測1件から (事後状態, 行動辞書, 記録用の値) を返す。収集ループの1手。
 
-    モード、ホライズン、重みはコンパイルのキーに入る。is_first はスカラーの
+    config（ハッシュ可能な Config）はコンパイルのキーに入る。is_first はスカラーの
     jnp.bool_ で、jnp.where で分岐するため、先頭とそれ以外で別コンパイルに
     ならない。重みが変わったあとのエージェントは、同じコンパイル結果を使う。
+
+    記録用の値は EFE の各項（_efe_outs）。方策モードで項を計算する乱数は key_act から
+    fold_in で作るので、行動のサンプルと事後の乱数は以前と変わらない。
     """
     state = get_posterior_state(
         agent, prev_state, prev_action, obs, key_post, is_first=is_first
     )
-    settings = _ActionSettings(
-        action_mode=action_mode,
-        efe_mode=efe_mode,
-        horizon=int(horizon),
-        candidate_count=int(candidate_count),
-        epistemic_weight=float(epistemic_weight),
-        pragmatic_weight=float(pragmatic_weight),
-    )
-    action_vec, _ = _action_vector(agent, state, settings, key_act)
+    action_vec, info = _action_vector(agent, state, config, key_act)
+    outs = _efe_outs(agent, state, action_vec, info, config, jax.random.fold_in(key_act, 7))
     act_key = next(iter(agent.act_space.keys()))
-    return state, {act_key: action_vec}
+    return state, {act_key: action_vec}, outs
 
 
 def np_from_jax(x: jnp.ndarray):

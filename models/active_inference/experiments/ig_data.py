@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 
+from active_inference.envs.base import reset_obs, step_obs
 from active_inference.envs.info_grid import (
     CELL_C,
     CELL_K,
@@ -63,7 +64,7 @@ def _run_actions(
     force_cue: np.ndarray | None = None,
 ) -> tuple[dict[str, Any], float]:
     """決めた行動列を実行し、エピソード辞書と合計報酬を返す。"""
-    obs, _ = env.reset()
+    obs, _ = reset_obs(env)
     if force_side is not None:
         env._correct_side = force_side  # type: ignore[assignment]
         env._cue_symbol = (SYM_A if force_side == "L" else SYM_B).copy()
@@ -77,12 +78,12 @@ def _run_actions(
     for action in actions:
         if done:
             break
-        next_obs, reward, done, _ = env.step(action)
+        next_obs, reward, done, _ = step_obs(env, action)
         _append_step(episode, action, next_obs, reward, done)
         total += float(reward)
     # 報酬版で locked が残っているときは、終わるまで適当な行動で埋める。
     while not done:
-        next_obs, reward, done, _ = env.step(_one_hot(0))
+        next_obs, reward, done, _ = step_obs(env, _one_hot(0))
         _append_step(episode, _one_hot(0), next_obs, reward, done)
         total += float(reward)
     return episode, total
@@ -143,7 +144,7 @@ def collect_coverage(
                 "被覆が終わりませんでした。"
                 f" missing_cells={missing_cells} missing_bumps={missing_bumps}"
             )
-        obs, info = env.reset(seed=int(rng.integers(0, 2**31 - 1)))
+        obs, info = reset_obs(env, seed=int(rng.integers(0, 2**31 - 1)))
         episode = _empty_episode(obs)
         visited.add(info["position"])
         done = False
@@ -151,7 +152,7 @@ def collect_coverage(
             # locked 中の留まりは外壁衝突に数えない。
             before = env.position
             action = env.sample_action()["action"]
-            next_obs, reward, done, step_info = env.step(action)
+            next_obs, reward, done, step_info = step_obs(env, action)
             _append_step(episode, action, next_obs, reward, done)
             visited.add(step_info["position"])
             if step_info.get("bumped") and not step_info.get("locked"):

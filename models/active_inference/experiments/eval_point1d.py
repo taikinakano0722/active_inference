@@ -15,18 +15,32 @@ import numpy as np
 from active_inference.agent import Agent, get_posterior_state
 from active_inference.config import Config
 from active_inference.efe import evaluate_action_sequences
+from active_inference.envs.base import reset_env
 from active_inference.envs.point1d import Point1DEnv
 from active_inference.policy import sample_action_sequences
-from active_inference.spaces import action_dim, flatten_action
+from active_inference.spaces import action_dim, agent_act_space, flatten_action, is_agent_obs_key
 
 
 def _snapshot(env: Point1DEnv) -> tuple[float, float, int, bool]:
     """評価中に同じ開始地点へ戻すための内部状態。"""
-    return env._position, env._goal, env._step, env._done
+    return env._position, env._goal, env._t, env._done
 
 
 def _restore(env: Point1DEnv, snap: tuple[float, float, int, bool]) -> None:
-    env._position, env._goal, env._step, env._done = snap
+    env._position, env._goal, env._t, env._done = snap
+
+
+def _reset(env: Point1DEnv, seed: int) -> dict[str, np.ndarray]:
+    """seed でやり直し、エージェントが見る観測（position, goal）を返す。"""
+    raw = reset_env(env, seed)
+    return {k: v for k, v in raw.items() if is_agent_obs_key(k)}
+
+
+def _step(env: Point1DEnv, action: dict[str, np.ndarray]) -> tuple[dict[str, np.ndarray], float, bool]:
+    """1 歩進め、(エージェントが見る観測, 報酬, is_last) を返す。"""
+    raw = env.step(action)
+    obs = {k: v for k, v in raw.items() if is_agent_obs_key(k)}
+    return obs, float(raw["reward"]), bool(raw["is_last"])
 
 
 def _distance(obs: dict[str, np.ndarray]) -> float:
@@ -82,7 +96,7 @@ def _run_actions(
     for action in actions:
         if env._done:
             break
-        obs, _, _, _ = env.step(action)
+        obs, _, _ = _step(env, action)
     return start, _distance(obs)
 
 
@@ -106,7 +120,7 @@ def eval_world_model(
 
     for ep_i in range(n_episodes):
         key, k_reset = jax.random.split(key)
-        obs, _ = env.reset(seed=int(jax.random.randint(k_reset, (), 0, 2**31 - 1)))
+        obs = _reset(env, int(jax.random.randint(k_reset, (), 0, 2**31 - 1)))
         state = agent.rssm.initial()
         prev_action = jnp.zeros((action_dim(env.act_space),), dtype=jnp.float32)
         is_first = True
@@ -138,7 +152,7 @@ def eval_world_model(
             pred_goal = float(np.asarray(obs_dists["goal"].mean()).reshape(-1)[0])
             pred_rew = float(np.asarray(agent.reward_decoder(feat).mean()))
 
-            next_obs, reward, done, _ = env.step(action)
+            next_obs, reward, done = _step(env, action)
             true_pos = float(next_obs["position"][0])
             true_goal = float(next_obs["goal"][0])
             cur_pos = float(obs["position"][0])
@@ -179,7 +193,7 @@ def eval_candidate(
 
     for ep_i in range(n_episodes):
         key, k_reset, k_post, k_seq, k_eval, k_rand = jax.random.split(key, 6)
-        obs, _ = env.reset(seed=int(jax.random.randint(k_reset, (), 0, 2**31 - 1)))
+        obs = _reset(env, int(jax.random.randint(k_reset, (), 0, 2**31 - 1)))
         snap = _snapshot(env)
         start_dist = _distance(obs)
 
@@ -221,7 +235,7 @@ def eval_candidate(
         rng = np.random.default_rng(int(jax.random.randint(k_rand, (), 0, 2**31 - 1)))
         rand_actions = []
         for _ in range(horizon):
-            act = {k: space.sample(rng) for k, space in env.act_space.items()}
+            act = {k: space.sample(rng) for k, space in agent_act_space(env.act_space).items()}
             rand_actions.append(act)
         r0, r1 = _run_actions(env, rand_actions)
         rand_reductions.append(r0 - r1)
@@ -233,7 +247,7 @@ def eval_candidate(
             oracle_actions.append(_oracle_action(env, cur))
             if env._done:
                 break
-            env.step(oracle_actions[-1])
+            _step(env, oracle_actions[-1])
         # 上のループですでに実行済みなので、距離だけ読む。
         o0 = start_dist
         o1 = _distance(env._obs())
@@ -261,11 +275,11 @@ def eval_policy(
     key = jax.random.PRNGKey(seed)
     pol_reductions: list[float] = []
     rand_reductions: list[float] = []
-    act_key = next(iter(env.act_space.keys()))
+    act_key = next(iter(agent_act_space(env.act_space).keys()))
 
     for ep_i in range(n_episodes):
         key, k_reset, k_post = jax.random.split(key, 3)
-        obs, _ = env.reset(seed=int(jax.random.randint(k_reset, (), 0, 2**31 - 1)))
+        obs = _reset(env, int(jax.random.randint(k_reset, (), 0, 2**31 - 1)))
         snap = _snapshot(env)
         start_dist = _distance(obs)
 
@@ -299,7 +313,7 @@ def eval_policy(
             action = {act_key: np.asarray(action_vec, dtype=np.float32)}
             if env._done:
                 break
-            obs, _, done, _ = env.step(action)
+            obs, _, done = _step(env, action)
             prev_action = flatten_action(action, env.act_space)
             if done:
                 break
@@ -309,7 +323,7 @@ def eval_policy(
         key, k_rand = jax.random.split(key)
         rng = np.random.default_rng(int(jax.random.randint(k_rand, (), 0, 2**31 - 1)))
         rand_actions = [
-            {k: space.sample(rng) for k, space in env.act_space.items()}
+            {k: space.sample(rng) for k, space in agent_act_space(env.act_space).items()}
             for _ in range(horizon)
         ]
         r0, r1 = _run_actions(env, rand_actions)

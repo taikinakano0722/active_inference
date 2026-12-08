@@ -9,6 +9,7 @@ from active_inference.envs.cueworld_subtasks import (
     make_sanity_env,
 )
 from active_inference.experiments.cueworld_subtasks import main as run_experiment
+from active_inference.tests._envutil import reset, step
 
 
 def _one_hot(idx: int, n: int) -> np.ndarray:
@@ -21,26 +22,26 @@ def test_spaces_and_contract():
     env = make_communication_env(max_steps=5, seed=0)
     assert env.obs_space["obs"].shape == (4,)
     assert env.act_space["action"].discrete and env.act_space["action"].n == 4
-    obs, info = env.reset()
+    obs, raw, info = reset(env)
     assert set(obs) == {"obs"} and obs["obs"].shape == (4,)
-    assert info["is_first"] is True
+    assert raw["is_first"] and {"reward", "is_last", "is_terminal"} <= set(raw)
     # 短期・n_meaningful=1: 行動 0 の次は親 2。one-hot でも int でも受ける。
-    obs, reward, done, info = env.step({"action": _one_hot(0, 4)})
+    obs, reward, done, info = step(env, {"action": _one_hot(0, 4)})
     assert info["parent_symbol"] == 2 and info["action"] == 0
     assert reward == 0.0 and done is False
-    obs, _, _, info = env.step(0)
+    obs, _, _, info = step(env, 0)
     assert info["parent_symbol"] == 2
     for _ in range(3):
-        _, _, done, info = env.step(env.sample_action())
-    assert done is True and info["truncated"] is True and info["is_last"] is True
+        _, _, done, info = step(env, env.sample_action())
+    assert done is True and info["truncated"] is True and info["terminated"] is False
 
 
 def test_sanity_deterministic_action():
     env = make_sanity_env(max_steps=10, seed=3)
-    _, info = env.reset()
+    _, _, info = reset(env)
     a = info["deterministic_action"]
     for _ in range(5):
-        obs, _, _, info = env.step(_one_hot(a, env.n_actions))
+        obs, _, _, info = step(env, _one_hot(a, env.n_actions))
         assert int(np.argmax(obs["obs"])) == info["deterministic_symbol"]
 
 

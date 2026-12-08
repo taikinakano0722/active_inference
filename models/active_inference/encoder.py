@@ -7,7 +7,7 @@ import jax
 import jax.numpy as jnp
 
 from .networks import Conv2DEncoder, MLP
-from .spaces import Space
+from .spaces import Space, is_agent_obs_key
 
 
 class Encoder(eqx.Module):
@@ -30,9 +30,8 @@ class Encoder(eqx.Module):
     ):
         if key is None:
             key = jax.random.PRNGKey(0)
-        # 報酬やフラグはエンコードしない。
-        exclude = {"reward", "is_first", "is_last", "is_terminal"}
-        keys = sorted(k for k in obs_space if k not in exclude)
+        # 報酬・フラグ（reward / is_*）と記録専用の log/* は扱わない（spaces.is_agent_obs_key）。
+        keys = sorted(k for k in obs_space if is_agent_obs_key(k))
         vec_keys = [k for k in keys if obs_space[k].is_vector]
         img_keys = [k for k in keys if obs_space[k].is_image]
         if not vec_keys and not img_keys:

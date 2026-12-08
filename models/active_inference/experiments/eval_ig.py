@@ -6,13 +6,12 @@ from copy import deepcopy
 from typing import Any
 
 import jax
-import jax.numpy as jnp
 import numpy as np
 
-from active_inference.agent import Agent, step_latent_and_action
+from active_inference.agent import Agent
 from active_inference.config import Config
 from active_inference.envs.info_grid import InfoGridEnv
-from active_inference.spaces import action_dim, flatten_action
+from active_inference.train import collect_episode
 
 
 def _run_candidate_episode(
@@ -21,42 +20,20 @@ def _run_candidate_episode(
     config: Config,
     key: jax.Array,
 ) -> tuple[float, str | None, jax.Array]:
-    """候補モードで1エピソード。累積報酬と first_visit を返す。"""
-    key, k_reset, k_post, k_act = jax.random.split(key, 4)
-    obs, info = env.reset(seed=int(jax.random.randint(k_reset, (), 0, 2**31 - 1)))
-    state = None
-    prev_action = jnp.zeros((action_dim(env.act_space),), dtype=jnp.float32)
-    is_first = jnp.bool_(True)
-    total = 0.0
-    first_visit = info.get("first_visit")
-    done = False
+    """候補モードで1エピソード。累積報酬と first_visit を返す。
 
-    while not done:
-        key, k_post, k_act = jax.random.split(key, 3)
-        state, action_jax = step_latent_and_action(
-            agent,
-            state if state is not None else agent.rssm.initial(),
-            prev_action,
-            {k: jnp.asarray(v) for k, v in obs.items()},
-            k_post,
-            k_act,
-            is_first,
-            config.action_mode,
-            config.efe_mode,
-            config.horizon,
-            config.candidate_count,
-            config.epistemic_weight,
-            config.pragmatic_weight,
-        )
-        action = {k: np.asarray(v) for k, v in action_jax.items()}
-        obs, reward, done, step_info = env.step(action)
-        total += float(reward)
-        if step_info.get("first_visit") is not None:
-            first_visit = step_info["first_visit"]
-        prev_action = flatten_action(action_jax, env.act_space)
-        is_first = jnp.bool_(False)
+    収集ループと同じ Driver（train.collect_episode）で回す。first_visit は env.info から読む。
+    """
+    key, k_reset = jax.random.split(key)
+    env.seed(int(jax.random.randint(k_reset, (), 0, 2**31 - 1)))
+    seen: dict[str, str] = {}
 
-    return total, first_visit, key
+    def watch(tran: dict[str, Any]) -> None:
+        if env.info.get("first_visit") is not None:
+            seen["first_visit"] = env.info["first_visit"]
+
+    _, total, key = collect_episode(env, agent, config, key, callbacks=[watch])
+    return float(total), seen.get("first_visit"), key
 
 
 def eval_no_reward(
@@ -70,8 +47,8 @@ def eval_no_reward(
     if env.mode != "no_reward":
         raise ValueError("eval_no_reward は mode='no_reward' 用です。")
     cfg = deepcopy(config)
-    cfg.action_mode = "candidate"
-    cfg.efe_mode = "kl"
+    cfg = cfg.update(action_mode="candidate")
+    cfg = cfg.update(efe_mode="kl")
     key = jax.random.PRNGKey(seed)
     counts = {"K": 0, "C": 0, "neither": 0}
 
@@ -109,8 +86,8 @@ def eval_reward(
     if env.mode != "reward":
         raise ValueError("eval_reward は mode='reward' 用です。")
     cfg = deepcopy(config)
-    cfg.action_mode = "candidate"
-    cfg.efe_mode = "kl"
+    cfg = cfg.update(action_mode="candidate")
+    cfg = cfg.update(efe_mode="kl")
     key = jax.random.PRNGKey(seed)
     returns: list[float] = []
 
@@ -139,10 +116,10 @@ def eval_reward_sweep(
     results: list[dict[str, Any]] = []
     for i, w in enumerate(weights):
         cfg = deepcopy(base_config)
-        cfg.epistemic_weight = float(w)
-        cfg.pragmatic_weight = 1.0
-        cfg.action_mode = "candidate"
-        cfg.efe_mode = "kl"
+        cfg = cfg.update(epistemic_weight=float(w))
+        cfg = cfg.update(pragmatic_weight=1.0)
+        cfg = cfg.update(action_mode="candidate")
+        cfg = cfg.update(efe_mode="kl")
         metrics = eval_reward(
             agent, env, cfg, n_episodes=n_episodes, seed=seed + 1000 * (i + 1)
         )
@@ -166,10 +143,10 @@ def eval_no_reward_sweep(
     results: list[dict[str, Any]] = []
     for i, w in enumerate(weights):
         cfg = deepcopy(base_config)
-        cfg.epistemic_weight = float(w)
-        cfg.pragmatic_weight = 1.0
-        cfg.action_mode = "candidate"
-        cfg.efe_mode = "kl"
+        cfg = cfg.update(epistemic_weight=float(w))
+        cfg = cfg.update(pragmatic_weight=1.0)
+        cfg = cfg.update(action_mode="candidate")
+        cfg = cfg.update(efe_mode="kl")
         metrics = eval_no_reward(
             agent, env, cfg, n_episodes=n_episodes, seed=seed + 1000 * (i + 1)
         )
