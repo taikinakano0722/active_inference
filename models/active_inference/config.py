@@ -165,6 +165,15 @@ def validate_config(config: Config) -> None:
         raise ValueError(f"未知の planner.kind: {config.planner.kind}")
     if config.ensemble.size < 2 and config.efe.param_ig != "none":
         raise ValueError("パラメータの情報利得には ensemble.size >= 2 が必要です。")
+    ens = config.ensemble
+    if ens.prior_scale < 0:
+        raise ValueError(f"ensemble.prior_scale は 0 以上にしてください: {ens.prior_scale}")
+    if not 0.0 < ens.bootstrap_keep <= 1.0:
+        raise ValueError(f"ensemble.bootstrap_keep は 0 より大きく 1 以下にしてください: {ens.bootstrap_keep}")
+    if ens.prior_units < 0 or ens.prior_layers < 0:
+        raise ValueError("ensemble.prior_units と prior_layers は 0 以上にしてください（0 は units / layers と同じ）。")
+    if config.efe.param_ig == "mc_dropout" and (ens.prior_scale > 0 or ens.bootstrap_keep < 1.0):
+        raise ValueError("mc_dropout には ensemble.prior_scale と bootstrap_keep は使えません（EnsembleHead 専用）。")
     if config.efe.kl_samples < 1:
         raise ValueError("efe.kl_samples は 1 以上にしてください。")
     run = config.run

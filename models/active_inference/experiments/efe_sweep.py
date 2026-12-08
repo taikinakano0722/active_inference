@@ -155,6 +155,24 @@ def build(sweep: str, agent: str, seeds: list[int], data: list[str]) -> list[Run
             for bs, bp in itertools.product((0.0, 0.5, 1.0, 2.0), repeat=2):
                 add(f"bs{bs}_bp{bp}", ag, ["tmaze", "tmaze_learn"], terms(1, bs, bp),
                     {"beta_state": bs, "beta_param": bp}, data)
+    elif sweep in ("rpf", "rpf_tmaze"):
+        # パラメータ情報利得の計器の比較（Osband 2018）。cond は計器の名前（configs.yaml のプリセット）。
+        # oracle は cond="oracle" で 1 本だけ並べる（計器を持たないため）。
+        instruments = {"none": [], "rpf": ["rpf"], "boot": ["boot"], "rpf_boot": ["rpf_boot"]}
+        if sweep == "rpf":
+            settings = [(swap, ["bandit"] + (["bandit_swap"] if swap else []), "param", pw)
+                        for swap in (False, True) for pw in (1, 10)]
+        else:
+            settings = [(False, ["tmaze", "tmaze_learn"], t, 1) for t in ("param", "all")]
+        for swap, envs, t, pw in settings:
+            tag = {"swap": swap, "terms": t}
+            sfx = f"{t}{'_swap' if swap else ''}"
+            if "oracle" in _agents(agent) and pw == 1:
+                add(sfx, "oracle", envs, TERM_SETS[t], {**tag, "cond": "oracle", "pw": 1})
+            if "model" in _agents(agent):
+                w = terms(1, 1 if t == "all" else 0, pw)
+                for inst, extra in instruments.items():
+                    add(f"{inst}_{sfx}_pw{pw}", "model", envs + extra, w, {**tag, "cond": inst, "pw": pw}, data)
     elif sweep == "mountain_car":
         for h in (1, 5, 10, 20):
             for cond in ("prag", "state"):
@@ -165,7 +183,7 @@ def build(sweep: str, agent: str, seeds: list[int], data: list[str]) -> list[Run
     return runs
 
 
-SWEEPS = ("sigma_cue", "gamma", "tv", "bandit", "nav2d", "conditions", "beta", "mountain_car")
+SWEEPS = ("sigma_cue", "gamma", "tv", "bandit", "nav2d", "conditions", "beta", "mountain_car", "rpf", "rpf_tmaze")
 
 
 def launch(run: Run, root: Path, extra: list[str], force: bool, dry_run: bool) -> tuple[str, int]:

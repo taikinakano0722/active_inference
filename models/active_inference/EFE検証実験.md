@@ -766,6 +766,47 @@ oracle の決め事（[analytic/oracle/](analytic/oracle/) の冒頭に詳しく
 
 oracle の項の重みは、モデルと同じキーを読む。w_prag = `pragmatic_weight`、w_state = `epistemic_weight`（`efe_mode: none` なら 0）、w_param = `efe.param_weight`（`efe.param_ig: none` なら 0）。
 
+### パラメータ情報利得の計器（`ensemble.*`）
+
+計器は K 個の小さなネットで、(h, z, a) から次の事後 z′ を当てる（[components/ensemble.py](components/ensemble.py)）。既定では、メンバーの違いは初期値だけである。そのため、試していない行動でも予測がそろってしまい、パラメータ項が小さく出る（[レポート](reports/2026-12-07_efe_bench_wm_learning/README.md) の 1.9 節）。
+
+対策として、Osband et al. 2018（*Randomized Prior Functions for Deep Reinforcement Learning*）の 2 つの仕組みを、設定で選べるようにした。既定値ではどちらも無効で、計算は以前とビット単位で同じになる。
+
+| キー | 既定 | 意味 |
+|---|---|---|
+| `ensemble.prior_scale` | 0.0 | β。メンバー k の出力を $f_k(x) + \beta\,p_k(x)$ にする。$p_k$ は学習しない固定のランダムな MLP（論文の式 (5)）。カテゴリ潜在では logits に、ガウス潜在では平均にだけ足す。0 で無効 |
+| `ensemble.prior_units`、`prior_layers` | 0 | $p_k$ の幅と層数。0 なら `units` / `layers` と同じ |
+| `ensemble.bootstrap_keep` | 1.0 | 各遷移を各メンバーが学習に使う確率（論文の ensemble_buffer は 0.5）。マスクは遷移ごとに固定で、リプレイの通し番号 `sid` から決まる。1.0 で無効 |
+
+`mc_dropout` にはどちらも使えない（設定の検査で止まる）。
+
+2026-12-07 の結果（[レポート](reports/2026-12-07_param_ig_rpf/README.md)）:
+
+- 事前関数で、未試行の行動の値は oracle の桁に届いた。
+- ただし、試した行動にも β に比例した下限が残り、データで下がらない。
+- バンディットでも T 迷路でも、行動は以前の計器より良くならなかった。
+- 既定を無効のままにしているのはこのため。
+
+比較用のプリセットは次の 3 つ。項のブロックと一緒に足して使う（例: `--configs bandit terms_param rpf`）。
+
+| プリセット | 中身 |
+|---|---|
+| `rpf` | `prior_scale: 10` |
+| `boot` | `bootstrap_keep: 0.5` |
+| `rpf_boot` | `prior_scale: 10`、`bootstrap_keep: 0.5` |
+
+比べ方:
+
+```bash
+# 計器だけを診断する。腕ごとに引いた回数を決めたデータで、回数とパラメータ項の関係を oracle と比べる
+CUDA_VISIBLE_DEVICES=1 python -m active_inference.experiments.param_ig_probe --seeds 0 1 2 \
+    --grid ensemble.prior_scale=0,3,10 ensemble.bootstrap_keep=1.0,0.5
+# 行動への効き方。バンディット（param_weight 1 と 10、swap あり・なし）と、学習ありの T 迷路
+python -m active_inference.experiments.efe_sweep --sweep rpf --agent both --seeds 0 1 2 --jobs 3
+python -m active_inference.experiments.efe_sweep --sweep rpf_tmaze --agent both --seeds 0 1 2 --jobs 3
+python -m active_inference.experiments.efe_plot --sweep rpf
+```
+
 ---
 
 ## 8. 今回の変更で既存の実験に及ぶこと
@@ -776,3 +817,4 @@ oracle の項の重みは、モデルと同じキーを読む。w_prag = `pragma
 - `train.py` の CLI の記録は、手書きの jsonl から `logger.py`（elements.Logger）に変わった。
 - 2026-12-07: T 迷路の `train_ratio` を 64 → 512、`lr` を 1e-3、`random_episodes` を 300 にした。64 では世界モデルが手がかり → 腕の対応を学べず、モデルが項に反応しなかった。経緯と診断は [reports/2026-12-07_efe_bench_wm_learning](reports/2026-12-07_efe_bench_wm_learning/README.md)。
 - 2026-12-07: バンディットと Nav2D も同じ理由で `train_ratio` 512、`lr` 1e-3 にした。バンディットはデータを計 10 → 30 エピソードにし、`bandit_swap` の `swap_at` を 500 → 1500 にした。Nav2D の図は、着かなかったエピソードを分けて数えるように直した（同じレポートの 1.8 節）。
+- 2026-12-07: パラメータ情報利得の計器に、ランダムな事前関数（`ensemble.prior_scale`）とブートストラップ（`ensemble.bootstrap_keep`）を足した（7 章）。既定では無効で、結果は以前と変わらない。リプレイの `sample_paths` は、各ステップの通し番号 `sid` も返すようになった。

@@ -39,12 +39,16 @@ COND_ORDER = [
     "state", "bug", "prag", "param", "all",
     "PST", "PSx", "PxT", "Pxx", "xST", "xSx", "xxT", "xxx",
     "swap f=0.0", "swap f=0.01", "sign +1", "sign -1",
+    "oracle", "none", "rpf", "boot", "rpf_boot",  # rpf / rpf_tmaze スイープの計器
 ]
 COND_LABEL = {
     "state": "prag+state", "bug": "no ambiguity (bug)", "prag": "prag only", "param": "prag+param",
     "all": "all", "PST": "all (P+S+T)", "PSx": "prag+state", "PxT": "prag+param", "Pxx": "prag only",
     "xST": "state+param", "xSx": "state only", "xxT": "param only", "xxx": "none",
+    "oracle": "oracle", "none": "ensemble (init only)", "rpf": "+ random prior",
+    "boot": "+ bootstrap", "rpf_boot": "+ prior + bootstrap",
 }
+RPF_CONDS = ["oracle", "none", "rpf", "boot", "rpf_boot"]
 AGENT_STYLE = {"oracle": "-", "model": "--"}
 METRIC_COLOR = {"cue": SERIES[0], "decoy": SERIES[1], "success": SERIES[2], "tv": SERIES[4]}
 
@@ -426,7 +430,28 @@ def make_figures(sweep: str, runs: list[RunData]) -> dict[str, Any]:
         figs["beta"] = heatmaps(runs, [("cue", "cue visit, late"), ("decoy", "decoy visit, late"), ("success", "success, late")])
     elif sweep == "mountain_car":
         figs["mountain_car"] = mountain_car_fig(runs)
-    if sweep != "bandit":
+    elif sweep == "rpf":
+        # 計器ごとの比較。param_weight と swap の組ごとに 1 枚。oracle はどの図にも重ねる。
+        pws = sorted({r.meta["pw"] for r in runs if r.meta["agent"] == "model"})
+        for swap in (False, True):
+            for pw in pws:
+                sel = [r for r in runs if bool(r.meta.get("swap")) == swap
+                       and (r.meta["agent"] == "oracle" or r.meta.get("pw") == pw)]
+                if sel:
+                    fig = bandit_figs(sel)["bandit"]
+                    fig.suptitle(f"{'swap' if swap else 'stationary'}, param_weight={pw}", y=1.02)
+                    figs[f"bandit{'_swap' if swap else ''}_pw{pw}"] = fig
+        figs["terms"] = terms_figure([r for r in runs if not r.meta.get("swap") and r.meta.get("pw") == 1],
+                                     "param_ig")
+    elif sweep == "rpf_tmaze":
+        for t in sorted({r.meta["terms"] for r in runs}):
+            sel = [r for r in runs if r.meta["terms"] == t]
+            fig = bars(sel, [("cue", "cue visit rate"), ("decoy", "decoy visit rate"), ("success", "success rate")],
+                       conds=RPF_CONDS)
+            fig.suptitle(f"T-maze (learn), terms={t}", y=1.02)
+            figs[f"late_{t}"] = fig
+            figs[f"curves_{t}"] = learning_curves(sel, ["cue", "decoy", "success"])
+    if sweep not in ("bandit", "rpf"):
         figs["terms"] = terms_figure(runs)
     return {k: v for k, v in figs.items() if v is not None}
 

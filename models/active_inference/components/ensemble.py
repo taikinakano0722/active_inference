@@ -3,8 +3,11 @@
 RSSM 本体とは別のネットワークで、想像のロールアウトには使わない（方針.md 1.2）。
 予測が食い違うほど「この遷移はまだ学習が足りない」とみなす。測るのは遷移 B の不確かさ。
 
-- EnsembleHead: K 個の MLP。初期値だけが違う（Plan2Explore・MAX と同じ）。
+- EnsembleHead: K 個の MLP。既定では初期値だけが違う（Plan2Explore・MAX と同じ）。
   K 個のパラメータを積み重ね、eqx.filter_vmap 1 回で全員を計算する。
+  prior_scale > 0 のときは、ランダムな事前関数（Osband et al. 2018 の式 (5)）を足す。
+  メンバー k の出力は f_k(x) + prior_scale * p_k(x)。p_k は学習しない固定のランダムな MLP。
+  データのある所では和が教師に合わせられて一致し、データの無い所では p_k の違いが残る。
 - DropoutHead: 1 個の MLP を Dropout 付きで K 回通す（MC Dropout、Fountas 2020 の考え方）。
 
 教師は勾配を止めた事後分布。損失は事後 q に対する交差エントロピー E_q[-log p_k(z)]。
@@ -57,6 +60,8 @@ def _cross_entropy(pred: dict, target_stats: jnp.ndarray, latent: str, stoch_dim
 
 class EnsembleHead(eqx.Module):
     members: MLP  # 先頭の軸 K に積み重ねたパラメータ
+    priors: MLP | None  # 学習しない事前関数 p_k（prior_scale == 0 なら None）
+    prior_scale: float = eqx.field(static=True)
     latent: str = eqx.field(static=True)
     size: int = eqx.field(static=True)
     stoch_dim: int = eqx.field(static=True)
@@ -75,15 +80,31 @@ class EnsembleHead(eqx.Module):
         layers: int = 2,
         min_std: float = 0.1,
         unimix: float = 0.01,
+        prior_scale: float = 0.0,
+        prior_units: int = 0,
+        prior_layers: int = 0,
         key: jax.Array | None = None,
     ):
         if key is None:
             key = jax.random.PRNGKey(0)
         if size < 1:
             raise ValueError("ensemble.size は 1 以上にしてください。")
+        if prior_scale < 0:
+            raise ValueError("ensemble.prior_scale は 0 以上にしてください。")
         out = _out_dim(latent, stoch_dim, classes)
         keys = jax.random.split(key, size)
         self.members = eqx.filter_vmap(lambda k: MLP(in_dim, out, units, layers, key=k))(keys)
+        self.prior_scale = float(prior_scale)
+        if prior_scale > 0:
+            # members のキーの使い方は変えない（prior_scale == 0 で今までとビット単位で同じ）。
+            # ガウスでは平均の半分にだけ足すので、出力は stoch_dim でよい。
+            p_out = stoch_dim if latent == "gaussian" else out
+            p_units = prior_units or units
+            p_layers = prior_layers or layers
+            pkeys = jax.random.split(jax.random.fold_in(key, 1), size)
+            self.priors = eqx.filter_vmap(lambda k: MLP(in_dim, p_out, p_units, p_layers, key=k))(pkeys)
+        else:
+            self.priors = None
         self.latent = latent
         self.size = int(size)
         self.stoch_dim = int(stoch_dim)
@@ -92,10 +113,23 @@ class EnsembleHead(eqx.Module):
         self.unimix = float(unimix)
 
     def _raw(self, x: jnp.ndarray) -> jnp.ndarray:
-        return eqx.filter_vmap(lambda m: m(x))(self.members)  # (K, out)
+        out = eqx.filter_vmap(lambda m: m(x))(self.members)  # (K, out)
+        if self.priors is None:
+            return out
+        # 勾配を止めるので p_k の勾配は 0。Adam の更新量も厳密に 0 になり、p_k は初期値のまま。
+        priors = jax.lax.stop_gradient(self.priors)
+        prior = self.prior_scale * eqx.filter_vmap(lambda m: m(x))(priors)
+        if self.latent == "gaussian":
+            # 平均にだけ足す。std に足すと偶然の不確かさが見かけ上増えるため。
+            return out.at[:, : self.stoch_dim].add(prior)
+        return out + prior  # カテゴリ: unimix の前の logits に足す
 
     def predict(self, x: jnp.ndarray, key: jax.Array | None = None) -> dict:
         return _to_pred(self._raw(x), self.latent, self.stoch_dim, self.classes, self.min_std, self.unimix)
+
+    def member_loss(self, x: jnp.ndarray, target_stats: jnp.ndarray) -> jnp.ndarray:
+        """(K,) のメンバーごとの交差エントロピー。ブートストラップのマスクを掛けるのに使う。"""
+        return _cross_entropy(self.predict(x), target_stats, self.latent, self.stoch_dim, self.classes)
 
     def loss(self, x: jnp.ndarray, target_stats: jnp.ndarray, key: jax.Array | None = None) -> jnp.ndarray:
         pred = self.predict(x)

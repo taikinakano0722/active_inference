@@ -186,7 +186,12 @@ def _create_extra_parts(config, rssm: RSSM, encoder: Encoder, feat_dim: int, adi
         if param_ig == "mc_dropout":
             parts["ensemble"] = DropoutHead(rate=ens.dropout, **common)
         else:
-            parts["ensemble"] = EnsembleHead(**common)
+            parts["ensemble"] = EnsembleHead(
+                prior_scale=ens.prior_scale,
+                prior_units=ens.prior_units,
+                prior_layers=ens.prior_layers,
+                **common,
+            )
     if state_ig == "kl_mc_embed":
         parts["embed_head"] = MLP(
             feat_dim, encoder.embed_dim, config.aux.units, config.aux.layers,
@@ -252,6 +257,7 @@ def _world_model_forward(
     reset: jnp.ndarray,
     config: Config,
     key: jax.Array,
+    sid: jnp.ndarray | None = None,
 ) -> tuple[jnp.ndarray, dict[str, jnp.ndarray], dict[str, jnp.ndarray]]:
     """実系列を1回 observe し、損失と各時刻の outs を返す。
 
@@ -319,7 +325,7 @@ def _world_model_forward(
     kl_mean = kl_loss.mean()
     wm_total = recon_loss + rew_loss + kl_mean
     # 計器と補助の頭の損失も同じ勾配で学習する。loss/total は以前と比べられるよう世界モデルだけの値にする。
-    aux_total, aux_metrics = _aux_losses(agent, outs, actions, embeds, reset, config, key)
+    aux_total, aux_metrics = _aux_losses(agent, outs, actions, embeds, reset, config, key, sid)
     total = wm_total + aux_total
     metrics = {
         "loss/total": wm_total,
@@ -336,10 +342,13 @@ def _world_model_forward(
     return total, metrics, outs
 
 
-def _aux_losses(agent, outs, actions, embeds, reset, config, key):
+def _aux_losses(agent, outs, actions, embeds, reset, config, key, sid=None):
     """計器と補助の頭の損失。入力と教師は勾配を止めるので、世界モデル本体には効かない。
 
-    ensemble:       (s_{t-1}, a_t) → 事後 z_t。reset の時刻は前の状態が無いので除く
+    ensemble:       (s_{t-1}, a_t) → 事後 z_t。reset の時刻は前の状態が無いので除く。
+                    ensemble.bootstrap_keep < 1 のときは、遷移ごとに固定したマスクで
+                    各メンバーが使うデータを変える（Osband 2018 の ensemble_buffer）。
+                    マスクはリプレイの通し番号 sid から決めるので、同じ遷移には毎回同じマスクが出る。
     embed_head:     事後の潜在 s_t → エンコーダの埋め込み e_t（二乗誤差）
     latent_kl_head: 事後の潜在 s_t → KL(事後‖事前)_t（LBS の内的報酬）
     """
@@ -359,9 +368,24 @@ def _aux_losses(agent, outs, actions, embeds, reset, config, key):
         B, T1 = target.shape[:2]
         k_ens = jax.random.fold_in(key, 7)
         keys = jax.random.split(k_ens, B * T1).reshape((B, T1) + k_ens.shape)
-        per = jax.vmap(jax.vmap(agent.ensemble.loss))(x, target, keys)
         mask = 1.0 - reset[:, 1:].astype(jnp.float32)
-        ens_loss = (per * mask).sum() / jnp.maximum(mask.sum(), 1.0)
+        keep = float(config.ensemble.bootstrap_keep)
+        if keep < 1.0:
+            if sid is None:
+                raise ValueError("ensemble.bootstrap_keep < 1 には、バッチの sid（リプレイの通し番号）が必要です。")
+            boot_key = jax.random.fold_in(jax.random.PRNGKey(config.seed), 0xB007)
+            K = agent.ensemble.size
+            sids = sid[:, 1:].astype(jnp.uint32)
+            boot = jax.vmap(jax.vmap(
+                lambda i: jax.random.bernoulli(jax.random.fold_in(boot_key, i), keep, (K,))
+            ))(sids).astype(jnp.float32)  # (B, T-1, K)
+            ce = jax.vmap(jax.vmap(agent.ensemble.member_loss))(x, target)  # (B, T-1, K)
+            w = boot * mask[..., None]
+            ens_loss = (ce * w).sum() / jnp.maximum(w.sum(), 1.0)
+            metrics["ensemble/mask_frac"] = w.sum() / jnp.maximum(mask.sum() * K, 1.0)
+        else:
+            per = jax.vmap(jax.vmap(agent.ensemble.loss))(x, target, keys)
+            ens_loss = (per * mask).sum() / jnp.maximum(mask.sum(), 1.0)
         total = total + config.ensemble.loss_scale * ens_loss
         metrics["loss/ensemble"] = ens_loss
     if agent.embed_head is not None:
@@ -387,6 +411,7 @@ def world_model_loss(
     reset: jnp.ndarray,
     config: Config,
     key: jax.Array,
+    sid: jnp.ndarray | None = None,
 ) -> tuple[jnp.ndarray, dict[str, jnp.ndarray]]:
     """実データの系列に対する世界モデルの損失。小さいほどよい。
 
@@ -398,7 +423,7 @@ def world_model_loss(
     この和が、変分自由エネルギーに相当する学習目標である。
     """
     total, metrics, _outs = _world_model_forward(
-        agent, obs, act, rew, reset, config, key
+        agent, obs, act, rew, reset, config, key, sid
     )
     return total, metrics
 
@@ -411,6 +436,7 @@ def world_model_loss_and_starts(
     reset: jnp.ndarray,
     config: Config,
     key: jax.Array,
+    sid: jnp.ndarray | None = None,
 ) -> tuple[jnp.ndarray, dict[str, jnp.ndarray], dict[str, jnp.ndarray]]:
     """世界モデル損失と、同じ observe の末尾事後状態を返す。
 
@@ -418,7 +444,7 @@ def world_model_loss_and_starts(
     方策勾配を流さない。
     """
     total, metrics, outs = _world_model_forward(
-        agent, obs, act, rew, reset, config, key
+        agent, obs, act, rew, reset, config, key, sid
     )
     starts = {
         "deter": jax.lax.stop_gradient(outs["deter"][:, -1]),
@@ -526,6 +552,7 @@ def make_wm_step(config: Config):
             batch["reset"],
             config,
             key,
+            batch.get("sid"),
         )
 
     @eqx.filter_jit
@@ -630,6 +657,7 @@ def make_joint_step(config: Config):
                 batch["reset"],
                 config,
                 k_wm,
+                batch.get("sid"),
             )
             # has_aux は (loss, aux) の2要素。metrics と starts は1つの aux にまとめる。
             return loss, (metrics, starts)

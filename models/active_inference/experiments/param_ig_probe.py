@@ -20,6 +20,8 @@ EFE検証実験では、パラメータの項（bald_cat）を入れても行動
 使い方（コンテナで）
   CUDA_VISIBLE_DEVICES=1 python -m active_inference.experiments.param_ig_probe --seeds 0 1 2
   --set で設定を上書きできる（例: --set ensemble.units=32 train_ratio=128）。
+  --grid で値の格子を回せる（例: --grid ensemble.prior_scale=0,1,3,10 ensemble.bootstrap_keep=1.0,0.5）。
+  格子のときは、組ごとに seed 平均の要約（未試行の腕の値、最多の腕の値、その比、順位相関）を出す。
   結果は --out（既定 results/param_ig_probe/<日時>.json）。
 """
 
@@ -170,6 +172,31 @@ def _parse_set(items: list[str]) -> dict:
     return out
 
 
+def _grid(items: list[str]) -> list[dict]:
+    """["a.b=1,2", "c=x,y"] → 直積の上書き辞書のリスト。"""
+    import itertools
+
+    axes = []
+    for item in items:
+        key, values = item.split("=", 1)
+        axes.append([f"{key}={v}" for v in values.split(",")])
+    return [_parse_set(list(combo)) | {"_label": " ".join(combo)} for combo in itertools.product(*axes)] or [{"_label": ""}]
+
+
+def summarize(results: list[dict], estimators: list[str]) -> dict:
+    """seed をまたいだ要約。未試行（回数最少）と最多の腕の値、その比、順位相関の平均。"""
+    out = {}
+    for e in [*estimators, "oracle"]:
+        lo = [min(r["per_arm"], key=lambda x: x["count"])[e] for r in results]
+        hi = [max(r["per_arm"], key=lambda x: x["count"])[e] for r in results]
+        out[e] = {"untried": float(np.mean(lo)), "most": float(np.mean(hi)),
+                  "ratio": float(np.mean(lo) / max(np.mean(hi), 1e-12))}
+        if e != "oracle":
+            out[e]["spearman"] = float(np.nanmean([r["spearman_count"][e] for r in results]))
+    out["prag_range"] = float(np.mean([r["spearman_count"]["prag_range"] for r in results]))
+    return out
+
+
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--seeds", type=int, nargs="+", default=[0])
@@ -178,11 +205,33 @@ def main(argv=None) -> None:
     p.add_argument("--estimators", nargs="+", default=["bald_cat", "bald_cat_mc", "p2e"])
     p.add_argument("--keys", type=int, default=16)
     p.add_argument("--set", nargs="*", default=[])
+    p.add_argument("--grid", nargs="*", default=[], help="key=v1,v2 ...（直積を回す）")
     p.add_argument("--out", default="")
     args = p.parse_args(argv)
     overrides = _parse_set(args.set)
     out = Path(args.out) if args.out else RESULTS / f"{time.strftime('%Y%m%d_%H%M%S')}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
+    cells = []
+    for cell in _grid(args.grid):
+        label = cell.pop("_label")
+        cell_over = json.loads(json.dumps(overrides))
+        _deep_update(cell_over, cell)
+        if label:
+            print(f"\n######## {label}")
+        results = _run_seeds(args, cell_over)
+        summ = summarize(results, args.estimators)
+        cells.append({"label": label, "overrides": cell_over, "summary": summ, "results": results})
+        print("  要約（seed 平均）: " + "; ".join(
+            f"{e} 未試行 {v['untried']:.4g} / 最多 {v['most']:.4g} = {v['ratio']:.3g} 倍"
+            + (f", ρ {v['spearman']:+.2f}" if "spearman" in v else "")
+            for e, v in summ.items() if isinstance(v, dict)))
+    with out.open("w") as f:
+        json.dump({"args": vars(args), "cells": cells, "results": cells[0]["results"] if len(cells) == 1 else []},
+                  f, ensure_ascii=False, indent=1)
+    print(f"\n結果: {out}")
+
+
+def _run_seeds(args, overrides: dict) -> list[dict]:
     results = []
     for seed in args.seeds:
         res = probe_once(seed, args.counts, args.sigma, args.estimators, overrides, args.keys)
@@ -196,9 +245,7 @@ def main(argv=None) -> None:
         print("  回数との順位相関（−1 が理想）: " + ", ".join(f"{e} {sm[e]:+.2f}" for e in args.estimators))
         print("  腕の間の幅: " + ", ".join(f"{e} {sm[e + '_range']:.4g}" for e in args.estimators)
               + f", oracle {sm['oracle_range']:.3g}, prag {sm['prag_range']:.3g}")
-    with out.open("w") as f:
-        json.dump({"args": vars(args), "results": results}, f, ensure_ascii=False, indent=1)
-    print(f"\n結果: {out}")
+    return results
 
 
 if __name__ == "__main__":

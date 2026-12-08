@@ -405,6 +405,9 @@ def batch_to_jax(batch: dict[str, Any]) -> dict[str, Any]:
         "rew": jnp.asarray(batch["rew"]),
         "reset": jnp.asarray(batch["reset"]),
     }
+    if "sid" in batch:
+        # ブートストラップのマスク用の通し番号。uint32 に収まる範囲で回す。
+        out["sid"] = jnp.asarray(np.asarray(batch["sid"]) % (2**32), dtype=jnp.uint32)
     return out
 
 

@@ -73,6 +73,16 @@ defaults:
     # mc_dropout のときの Dropout 率。K は size 回の前向き計算になる。
     dropout: 0.1
     loss_scale: 1.0
+    # ランダムな事前関数（Osband et al. 2018 の式 (5)）。メンバー k の出力 = f_k(x) + prior_scale * p_k(x)。
+    # p_k は学習しない固定のランダムな MLP。データの無い入力でメンバーの予測が食い違ったまま残る。
+    # カテゴリでは logits に、ガウスでは平均にだけ足す。0 で無効（今までと同じ）。mc_dropout には使えない。
+    prior_scale: 0.0
+    # p_k の幅と層数。0 なら units / layers と同じ。
+    prior_units: 0
+    prior_layers: 0
+    # ブートストラップ: 各遷移を各メンバーが学習に使う確率（Osband 2018 の ensemble_buffer は 0.5）。
+    # マスクは遷移ごとに固定（リプレイの通し番号から決める）。1.0 で無効（全員が全部を使う）。
+    bootstrap_keep: 1.0
 
   # kl_mc_embed の埋め込み予測頭と、latent_kl の KL 予測頭。
   aux:
@@ -431,6 +441,17 @@ ig_bug:            # 曖昧さ項を入れ忘れた形（予測エントロピ�
   efe_mode: entropy
   epistemic_weight: 1.0
   efe: {param_weight: 0.0}
+
+# パラメータ情報利得の計器の比較用（Osband et al. 2018）。項のブロックと一緒に足して使う。
+# 例: --configs bandit terms_param rpf
+# β=10 は param_ig_probe（バンディット、カテゴリ潜在）で、未試行の腕の bald_cat が oracle の桁
+# （0.2 対 0.8）に届いた最小の値（results/param_ig_probe/rpf/）。β=3 では 0.02 にとどまる。
+rpf:               # ランダムな事前関数だけ
+  ensemble: {prior_scale: 10.0}
+boot:              # ブートストラップだけ
+  ensemble: {bootstrap_keep: 0.5}
+rpf_boot:          # 両方（論文の BSP にあたる）
+  ensemble: {prior_scale: 10.0, bootstrap_keep: 0.5}
 
 # テスト用の小さなモデル
 tiny:
