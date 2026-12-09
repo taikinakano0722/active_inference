@@ -1,4 +1,9 @@
-"""候補型の行動選択。行動列を作り、想像した EFE の和が最小の列の先頭を返す。
+"""候補型の行動選択。行動列を作り、想像した EFE の和から列を選んで、その先頭を返す。
+
+planner.select:
+  argmin     EFE の和が最小の列（既定。今までの挙動）
+  softmax    softmax(−γ G) から列を 1 本引き、その先頭を返す（γ = planner.gamma。oracle と同じ形）。
+             CEM では最後の周回の候補（先頭は全周回の最良）から引く
 
 planner.kind:
   candidate  離散で全列の数が candidate_count 以下なら全列挙、それ以外は一様ランダム（今までの挙動）
@@ -134,6 +139,19 @@ def _plan_cem(parts, state, act_space, config, key):
     return seqs, g, terms
 
 
+def select_sequence(g: jnp.ndarray, config: Any, key: jax.Array):
+    """候補の EFE の和 g (N,) から列の番号を選ぶ。(番号, その列の確率)。
+
+    argmin は key を使わない（今までと同じ結果）。softmax は key から fold_in した乱数で引く。
+    """
+    planner = getattr(config, "planner", None)
+    if getattr(planner, "select", "argmin") == "softmax":
+        logits = -float(planner.gamma) * (g - jnp.min(g))
+        i = jax.random.categorical(jax.random.fold_in(key, 0x5E1EC7), logits)
+        return i, jax.nn.softmax(logits)[i]
+    return jnp.argmin(g), jnp.float32(1.0)
+
+
 class CandidatePlanner:
     """候補モード。行動列を作り、EFE 最小の列の先頭を返す。"""
 
@@ -143,7 +161,7 @@ class CandidatePlanner:
             seqs, g, terms = _plan_cem(parts, state, act_space, config, key)
         else:
             seqs, g, terms = _plan_candidate(parts, state, act_space, config, key)
-        best = jnp.argmin(g)
+        best, p = select_sequence(g, config, key)
         return seqs[best][0].astype(jnp.float32), {
             "best_efe": g[best],
             "mean_efe": jnp.mean(g),
@@ -151,4 +169,6 @@ class CandidatePlanner:
             "best_terms": {k: jnp.sum(v[best]) for k, v in terms._asdict().items()},
             # 実行する先頭 1 歩の項。記録用（efe/*_first）。
             "first_terms": {k: v[best][0] for k, v in terms._asdict().items()},
+            # 選んだ列の確率（argmin なら 1）
+            "p_select": p,
         }

@@ -735,6 +735,8 @@ def _efe_outs(
     outs.update({f"efe/{k}_first": jnp.asarray(v, jnp.float32) for k, v in first.items()})
     outs["efe/g"] = settings.g(EFETerms(**total))
     outs["efe/g_first"] = settings.g(EFETerms(**first))
+    if "p_select" in info:  # 候補モードで選んだ列の確率（planner.select が argmin なら 1）
+        outs["efe/p_select"] = jnp.asarray(info["p_select"], jnp.float32)
     return outs
 
 

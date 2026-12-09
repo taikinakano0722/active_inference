@@ -100,6 +100,9 @@ defaults:
     cem_iters: 4
     cem_elites: 16
     cem_smooth: 0.1          # 離散 CEM で確率を前の値と混ぜる割合
+    # 行動列の選び方。argmin（G 最小の列）| softmax（softmax(−γ G) から列を 1 本引く。oracle と同じ形）
+    select: softmax
+    gamma: 16.0              # 方策精度 γ（select: softmax のとき）。大きいほど argmin に近い
   # 方策ヘッド。DreamerV3 の policy に合わせ、最終層を小さくして最初はほぼ一様にする。
   policy_outscale: 0.01
   policy_unimix: 0.01
@@ -461,6 +464,11 @@ ig_bug:            # 曖昧さ項を入れ忘れた形（予測エントロピ�
 # 例: --configs bandit terms_param rpf
 # β=10 は param_ig_probe（バンディット、カテゴリ潜在）で、未試行の腕の bald_cat が oracle の桁
 # （0.2 対 0.8）に届いた最小の値（results/param_ig_probe/rpf/）。β=3 では 0.02 にとどまる。
+# 行動を softmax(−γ G) から引く（oracle と同じ。γ は planner.gamma、既定 16）。
+# 例: --configs bandit terms_prag softmax
+softmax:
+  planner: {select: softmax}
+
 rpf:               # ランダムな事前関数だけ
   ensemble: {prior_scale: 10.0}
 boot:              # ブートストラップだけ

@@ -176,6 +176,10 @@ def validate_config(config: Config) -> None:
         raise ValueError("actor_critic.repval は実系列の 2 時刻以上を使うので、imag_last を 0 か 2 以上にするか repval を切ってください。")
     if config.planner.kind not in ("candidate", "cem"):
         raise ValueError(f"未知の planner.kind: {config.planner.kind}")
+    if config.planner.select not in ("argmin", "softmax"):
+        raise ValueError(f"planner.select は argmin か softmax: {config.planner.select}")
+    if config.planner.select == "softmax" and not float(config.planner.gamma) > 0:
+        raise ValueError(f"planner.gamma は正にしてください: {config.planner.gamma}")
     if config.ensemble.size < 2 and config.efe.param_ig != "none":
         raise ValueError("パラメータの情報利得には ensemble.size >= 2 が必要です。")
     ens = config.ensemble
