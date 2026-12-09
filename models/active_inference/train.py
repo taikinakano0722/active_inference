@@ -62,7 +62,11 @@ _LOG_KEYS = (
     ("loss/ensemble", "ens"),
     ("loss/embed_head", "embed"),
     ("loss/latent_kl_head", "lkl"),
+    ("loss/con", "con"),
     ("policy/loss", "policy"),
+    ("loss/policy", "actor"),
+    ("loss/value", "critic"),
+    ("loss/repval", "repval"),
     ("policy/efe", "efe"),
     ("efe/state_ig", "state_ig"),
     ("efe/param_ig", "param_ig"),
@@ -144,9 +148,9 @@ def _validate_train_config(config: Config) -> None:
         raise ValueError("train_ratio は 0 以上にしてください。")
     if config.batch_size < 1 or config.seq_len < 1:
         raise ValueError("batch_size と seq_len は 1 以上にしてください。")
-    if config.action_mode not in ("policy", "candidate", "actor_critic"):
+    if config.action_mode not in ("policy", "candidate"):
         raise ValueError(
-            "action_mode は 'policy'、'candidate'、'actor_critic' のどれかにしてください。"
+            "action_mode は 'policy'（actor-critic）か 'candidate' にしてください。"
             f" 受け取った値: {config.action_mode}"
         )
     if config.replay_mode not in ("episode", "stream"):
@@ -157,7 +161,7 @@ def _validate_train_config(config: Config) -> None:
     if config.replay_mode == "stream" and config.stream_capacity < 1:
         raise ValueError("stream_capacity は 1 以上にしてください。")
     # 方策の損失は想像中に旧方式の KL（平均の観測をエンコードし直す）を計算しない。
-    if config.action_mode in ("policy", "actor_critic") and config.state_ig_kind == "kl_mean":
+    if config.action_mode == "policy" and config.state_ig_kind == "kl_mean":
         raise ValueError(
             "方策の更新は想像中に旧方式の KL を計算しないため、efe_mode は 'kl' 以外（'entropy' や 'kl_mc' など）にしてください。"
         )
@@ -185,7 +189,7 @@ class EpisodeRecorder:
     バッファの形は以前と同じで、
       obs: 観測キーごとのリスト。長さ T+1（やり直し直後の観測が先頭）
       act: 行動キーごとのリスト。長さ T
-      rew / done: 長さ T。done は is_last（終端でも打ち切りでも真）
+      rew / done / term: 長さ T。done は is_last（終端でも打ち切りでも真）、term は is_terminal
     観測キーは reward / is_* / log/* を除いたもの。
     """
 
@@ -203,6 +207,7 @@ class EpisodeRecorder:
                 "act": {k: [] for k in self.act_keys},
                 "rew": [],
                 "done": [],
+                "term": [],
             }
             self.total_reward = 0.0
         else:
@@ -213,6 +218,7 @@ class EpisodeRecorder:
                 self.episode["obs"][k].append(np.asarray(tran[k]).copy())
             self.episode["rew"].append(float(tran["reward"]))
             self.episode["done"].append(bool(tran["is_last"]))
+            self.episode["term"].append(bool(tran.get("is_terminal", False)))
             self.total_reward += float(tran["reward"])
         self._pending = {k: tran[k] for k in self.act_keys}
 
@@ -234,7 +240,7 @@ def make_policy(env: Env, agent: Agent | None, config: Config, random: bool = Fa
     行動の出どころは2通り。
     - random=True、または agent が None: 環境の一様サンプル（env.sample_action）。
     - それ以外: step_latent_and_action で事後状態と行動を1つの JIT から得る。
-      config.action_mode が "candidate" なら候補列の比較、"policy" / "actor_critic" なら方策ネット。
+      config.action_mode が "candidate" なら候補列の比較、"policy" なら方策ネット（actor-critic で学ぶ）。
       outs には EFE の各項（efe/*）が入る。
 
     carry の乱数キーは、どちらの枝でも毎ステップ 3 つに割る（以前の収集ループと同じ乱数列）。
@@ -393,11 +399,12 @@ def collect_random(
 def batch_to_jax(batch: dict[str, Any]) -> dict[str, Any]:
     """リプレイバッファの numpy 配列を、損失関数が受け取る JAX 配列にする。
 
-    sample_paths が保証する形は次のとおり。B はバッチ本数、T は系列長。
-      obs[key]: (B, T+1, ...)  先頭は、その区間が始まる直前の観測
-      act[key]: (B, T, ...)
-      rew:      (B, T)
-      reset:    (B, T)  True の時刻はエピソード境界。RSSM はその時刻の状態をゼロに戻す
+    sample_paths が保証する形は次のとおり（replay_buffer.py の冒頭）。B はバッチ本数、L = seq_len + 1。
+      obs[key]: (B, L, ...)  観測。エピソード先頭の観測 o_0 も入る
+      act[key]: (B, L, ...)  obs[t] を生んだ直前の行動（エピソード先頭では零）
+      rew:      (B, L)       obs[t] と一緒に届いた報酬（エピソード先頭では 0）
+      reset:    (B, L)       True の時刻の前で、RSSM は状態をゼロに戻す
+      last, term: (B, L)     obs[t] が is_last / is_terminal か（方策モードの継続ヘッドと repval が使う）
     """
     out = {
         "obs": {k: jnp.asarray(v) for k, v in batch["obs"].items()},
@@ -405,6 +412,9 @@ def batch_to_jax(batch: dict[str, Any]) -> dict[str, Any]:
         "rew": jnp.asarray(batch["rew"]),
         "reset": jnp.asarray(batch["reset"]),
     }
+    for k in ("last", "term"):
+        if k in batch:
+            out[k] = jnp.asarray(batch[k], dtype=bool)
     if "sid" in batch:
         # ブートストラップのマスク用の通し番号。uint32 に収まる範囲で回す。
         out["sid"] = jnp.asarray(np.asarray(batch["sid"]) % (2**32), dtype=jnp.uint32)
@@ -431,9 +441,8 @@ def extract_start_states(agent: Agent, batch: dict[str, Any], key: jax.Array):
     reset = batch["reset"]
     B = batch["rew"].shape[0]
 
-    # 行動の結果として得た観測は obs の2件目以降。先頭は行動前なのでエンコードしない。
-    obs_post = {k: v[:, 1:] for k, v in obs.items()}
-    embeds = _batch_encode(agent.encoder, obs_post)
+    # 観測にそろえた並びなので、すべての観測をエンコードする（world_model_loss と同じ）。
+    embeds = _batch_encode(agent.encoder, obs)
     actions = _actions_to_array(act, agent.act_space)
     init = agent.rssm.initial()
     # initial() はサンプル1個分。バッチ B 本へ同じゼロ状態を並べる。
@@ -464,6 +473,7 @@ def _store_episode(buffer, episode: dict[str, Any], replay_mode: str) -> None:
         return
     obs_keys = list(episode["obs"])
     act_keys = list(episode["act"])
+    terms = episode.get("term") or [False] * len(episode["rew"])
     for t, (rew, done) in enumerate(zip(episode["rew"], episode["done"])):
         buffer.add_step(
             {k: episode["obs"][k][t] for k in obs_keys},
@@ -472,6 +482,7 @@ def _store_episode(buffer, episode: dict[str, Any], replay_mode: str) -> None:
             done,
             t == 0,
             {k: episode["obs"][k][t + 1] for k in obs_keys},
+            term=terms[t],
         )
 
 
@@ -506,7 +517,7 @@ def _train_on_chunk(
         batch = batch_to_jax(batch)
         key, k_step = jax.random.split(key)
         done = done_updates + i + 1
-        if config.action_mode in ("policy", "actor_critic"):
+        if config.action_mode == "policy":
             # DreamerV3 の train 1 回に対応する。observe は1回。
             agent, wm_opt_state, pol_opt_state, _loss, metrics = joint_step(
                 agent, wm_opt_state, pol_opt_state, batch, k_step
@@ -571,7 +582,7 @@ def train(
     wm_step = None
     joint_step = None
     pol_opt_state = None
-    if config.action_mode in ("policy", "actor_critic"):
+    if config.action_mode == "policy":
         # 方策モードは、世界モデルと方策を同じバッチ・1回の observe で更新する。
         wm_opt, pol_opt, joint_step = make_joint_step(config)
         wm_opt_state = wm_opt.init(params)
@@ -612,7 +623,7 @@ def train(
             how = "スクリプトで"
         elif random:
             how = "ランダムに"
-        elif config.action_mode in ("policy", "actor_critic"):
+        elif config.action_mode == "policy":
             how = "方策で"
         else:
             how = "候補で"

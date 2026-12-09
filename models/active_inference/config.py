@@ -31,7 +31,7 @@ VECTOR_HEADS = (
     "bernoulli",
 )
 IMAGE_HEADS = ("fixed_gauss", "learned_gauss", "binned_cat", "bernoulli")
-ACTION_MODES = ("policy", "candidate", "actor_critic")
+ACTION_MODES = ("policy", "candidate")
 
 
 @functools.lru_cache(maxsize=None)
@@ -161,6 +161,19 @@ def validate_config(config: Config) -> None:
         raise ValueError(f"未知の reward_head: {config.reward_head}")
     if config.action_mode not in ACTION_MODES:
         raise ValueError(f"action_mode は {ACTION_MODES} のどれかにしてください。受け取った値: {config.action_mode}")
+    ac = config.actor_critic
+    if ac.critic_head not in ("normal", "twohot"):
+        raise ValueError(f"未知の actor_critic.critic_head: {ac.critic_head}")
+    for name in ("retnorm", "valnorm", "advnorm"):
+        impl = getattr(ac, name).impl
+        if impl not in ("none", "meanstd", "perc"):
+            raise ValueError(f"actor_critic.{name}.impl は none / meanstd / perc のどれか: {impl}")
+    if ac.repval_reward not in ("real", "model"):
+        raise ValueError(f"actor_critic.repval_reward は real か model: {ac.repval_reward}")
+    if int(ac.imag_last) < 0 or int(ac.slow_every) < 1:
+        raise ValueError("actor_critic.imag_last は 0 以上、slow_every は 1 以上にしてください。")
+    if ac.repval and int(ac.imag_last) == 1:
+        raise ValueError("actor_critic.repval は実系列の 2 時刻以上を使うので、imag_last を 0 か 2 以上にするか repval を切ってください。")
     if config.planner.kind not in ("candidate", "cem"):
         raise ValueError(f"未知の planner.kind: {config.planner.kind}")
     if config.ensemble.size < 2 and config.efe.param_ig != "none":

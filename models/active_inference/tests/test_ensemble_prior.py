@@ -135,9 +135,9 @@ def test_replay_sid_is_stable_and_unique():
         })
     b = buf.sample_paths(64, 3, np.random.default_rng(0))
     sid = b["sid"]
-    assert sid.shape == (64, 3)
-    # 最初のエピソード（sid 0..4）は容量で捨てたので出てこない。残りは 5..17
-    assert sid.min() >= 5 and sid.max() <= 17
+    assert sid.shape == (64, 4)
+    # 観測の数で番号を振る（5 歩なら 6 個）。最初のエピソード（sid 0..5）は容量で捨てたので出てこない。残りは 6..20
+    assert sid.min() >= 6 and sid.max() <= 20
     assert np.all(np.diff(sid, axis=1) == 1)
 
     sbuf = StreamReplayBuffer(capacity=10)
@@ -145,8 +145,8 @@ def test_replay_sid_is_stable_and_unique():
         o = {"x": np.full(1, t, np.float32)}
         sbuf.add_step(o, {"a": np.zeros(1, np.float32)}, 0.0, False, t == 0, o)
     b = sbuf.sample_paths(32, 4, np.random.default_rng(0))
-    # 通し番号は観測に書いた t と一致する（捨てても振り直さない）
-    np.testing.assert_array_equal(b["sid"], b["obs"]["x"][:, 1:, 0].astype(np.int64))
+    # 観測は o_0 と行動後の 15 個で 16 個。o_0 以外の番号は観測に書いた t + 1（捨てても振り直さない）
+    np.testing.assert_array_equal(b["sid"], b["obs"]["x"][:, :, 0].astype(np.int64) + 1)
 
 
 def test_agent_training_with_rpf_boot():

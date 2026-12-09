@@ -92,7 +92,7 @@ defaults:
     latent_kl_scale: 1.0
 
   # --- 行動 ---
-  action_mode: policy        # policy | candidate | actor_critic
+  action_mode: policy        # policy（actor-critic の方策ネット）| candidate（候補列の比較）
   candidate_count: 256
   horizon: 5
   planner:
@@ -100,23 +100,39 @@ defaults:
     cem_iters: 4
     cem_elites: 16
     cem_smooth: 0.1          # 離散 CEM で確率を前の値と混ぜる割合
-  actor_entropy: 1.0e-4
   # 方策ヘッド。DreamerV3 の policy に合わせ、最終層を小さくして最初はほぼ一様にする。
   policy_outscale: 0.01
   policy_unimix: 0.01
   policy_min_std: 0.1
   policy_max_std: 1.0
-  # action_mode が actor_critic のとき。想像の報酬は -G_t（各時刻の EFE の符号反転）。
+  # action_mode が policy のとき。DreamerV3 の actor-critic（imag_loss / repl_loss）と同じ作りで、
+  # 想像の報酬だけを -G_t（各歩の EFE の符号反転）にする（planners/actor_critic.py）。
+  # 各部品は下のスイッチで外せる。
   actor_critic:
-    lam: 0.95
-    disc: 0.99
-    critic_head: normal      # normal | twohot（actor と critic は同じ policy_lr で更新する）
-    slow_rate: 0.02          # slow critic を critic へ寄せる割合（毎更新）
-    slow_reg: 1.0            # critic を slow critic の予測へ寄せる正則化
-    actent: 3.0e-4
-    # return 正規化（DreamerV3 の perc 5-95）。走っている統計の更新率と、割る値の下限。
-    retnorm_rate: 0.01
-    retnorm_limit: 1.0
+    lam: 0.95                # λ-return の λ
+    disc: 0.99               # 割引。contdisc なら継続ヘッドの教師に掛け、想像では割引 1
+    actent: 3.0e-4           # 方策エントロピーの係数
+    imag_last: 0             # 想像の開始状態は実系列の末尾 imag_last 個の事後状態（0 なら全時刻）
+    ac_grads: False          # 真なら開始状態から世界モデルへ actor / critic の勾配を通す
+    critic_head: twohot      # normal（分散 1 のガウス）| twohot（symexp の bins。DreamerV3）
+    slowtar: False           # 真なら λ-return のブートストラップに slow critic を使う
+    slow_critic: True        # slow critic（critic の重みの指数移動平均）を使う。偽なら slow_reg も無し
+    slow_rate: 0.02          # slow critic を critic へ寄せる割合
+    slow_every: 1            # slow critic を何回の更新に 1 回寄せるか
+    slow_reg: 1.0            # critic を slow critic の予測へ寄せる正則化（0 で無し）
+    continuation: True       # 継続ヘッド（is_terminal の予測）。偽なら継続確率は 1、割引は disc
+    contdisc: True           # 継続ヘッドの教師に disc を掛ける（DreamerV3 の contdisc）
+    con_scale: 1.0           # 継続ヘッドの損失の重み（世界モデルの損失に足す）
+    policy_scale: 1.0        # actor の損失の重み
+    value_scale: 1.0         # critic の損失の重み
+    repval: False            # 実データの上でも critic を学ぶ（DreamerV3 の repval_loss。DreamerV3 の既定は True）
+    repval_grad: True        # 真なら repval の勾配を事後状態から世界モデルへ通す
+    repval_scale: 0.3        # repval の損失の重み
+    repval_reward: real      # 実データの「報酬」 -G の実用項。real（実際の報酬）| model（報酬ヘッドの予測）
+    # 正規化（embodied/jax/utils.py の Normalize）。impl: none | meanstd | perc
+    retnorm: {impl: perc, rate: 0.01, limit: 1.0, perclo: 5.0, perchi: 95.0, debias: False}
+    valnorm: {impl: none, rate: 0.01, limit: 1.0e-8, perclo: 5.0, perchi: 95.0, debias: True}
+    advnorm: {impl: none, rate: 0.01, limit: 1.0e-8, perclo: 5.0, perchi: 95.0, debias: True}
 
   # --- 学習 ---
   lr: 3.0e-4
@@ -128,7 +144,6 @@ defaults:
   dyn_scale: 1.0
   rep_scale: 0.1
   kl_scale: 1.0
-  gamma: 0.99
 
   # --- 環境ループ（config.py の旧 dataclass の説明を参照） ---
   random_initial: False
@@ -227,7 +242,7 @@ p2e:
   stoch_type: gaussian
   efe_mode: none
   efe: {param_ig: p2e}
-  action_mode: actor_critic
+  action_mode: policy
   # 原論文は報酬を使わない探索。課題の報酬も使うなら 1 にする。
   pragmatic_weight: 0.0
 
@@ -243,7 +258,7 @@ lbs:
   stoch_type: gaussian
   efe_mode: latent_kl
   efe: {param_ig: none}
-  action_mode: actor_critic
+  action_mode: policy
   pragmatic_weight: 0.0
 
 full_aif:

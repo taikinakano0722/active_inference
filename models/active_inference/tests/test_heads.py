@@ -106,11 +106,14 @@ def _wm_runs(env, config):
         acts.append(next(iter(a.values())))
         rews.append(r)
         resets.append(False)
+    # 観測にそろえた並び（replay_buffer.py の冒頭）。先頭は o_0 で、行動は零・報酬は 0・reset は真。
+    acts = [np.zeros_like(acts[0])] + acts
+    rews = [0.0] + rews
     batch = {
         "obs": {k: jnp.asarray(np.stack(v))[None].repeat(2, 0) for k, v in obs_seq.items()},
         "act": {"action": jnp.asarray(np.stack(acts))[None].repeat(2, 0)},
         "rew": jnp.asarray(np.asarray(rews, np.float32))[None].repeat(2, 0),
-        "reset": jnp.zeros((2, T), bool),
+        "reset": jnp.zeros((2, T + 1), bool).at[:, 0].set(True),
     }
     opt, step = make_wm_step(config)
     import equinox as eqx

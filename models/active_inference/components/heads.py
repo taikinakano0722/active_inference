@@ -445,3 +445,29 @@ class ScalarHead(eqx.Module):
         if self.kind == "normal":
             return distrax.Normal(loc=out.reshape(()), scale=1.0)
         return TwoHotDist(out, twohot_bins(self.n_bins))
+
+
+class BinaryHead(eqx.Module):
+    """潜在特徴 → 1 つの logit。DreamerV3 の継続ヘッド（con、出力 binary）にあたる。
+
+    prob(feat) は継続確率 σ(logit)。loss(feat, target) は教師が [0, 1] の連続値でもよい交差エントロピー
+    （embodied/jax/outs.py の Binary.logp と同じ式）。
+    """
+
+    mlp: MLP
+
+    def __init__(self, in_dim: int, hidden_dim: int = 200, layers: int = 2, key: jax.Array | None = None):
+        if key is None:
+            key = jax.random.PRNGKey(0)
+        self.mlp = MLP(in_dim, 1, hidden_dim, layers, key=key)
+
+    def logit(self, feat: jnp.ndarray) -> jnp.ndarray:
+        return self.mlp(feat).reshape(())
+
+    def prob(self, feat: jnp.ndarray) -> jnp.ndarray:
+        return jax.nn.sigmoid(self.logit(feat))
+
+    def loss(self, feat: jnp.ndarray, target: jnp.ndarray) -> jnp.ndarray:
+        logit = self.logit(feat)
+        target = jnp.asarray(target, jnp.float32)
+        return -(target * jax.nn.log_sigmoid(logit) + (1 - target) * jax.nn.log_sigmoid(-logit))

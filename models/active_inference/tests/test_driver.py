@@ -2,6 +2,8 @@
 
 fixtures/collect_v1.npz は、環境の契約を DreamerV3 方式に変える前の collect_episode /
 collect_chunks / train の出力。同じ seed と乱数キーで、同じエピソードと同じ学習結果になることを確かめる。
+train_* の項目だけは 2026-12-09 に作り直した（学習のバッチを観測にそろえた並びに変え、方策モードを
+DreamerV3 と同じ actor-critic にしたため）。
 """
 
 from __future__ import annotations
