@@ -38,6 +38,7 @@ class EFESettings:
     bald_samples: int = 64
     opax_log: bool = True
     opax_aleatoric: bool = True
+    prag_samples: int = 1
 
     @classmethod
     def from_config(cls, config: Any) -> "EFESettings":
@@ -55,6 +56,7 @@ class EFESettings:
             bald_samples=int(_get(efe, "bald_samples", 64)),
             opax_log=bool(_get(efe, "opax_log", True)),
             opax_aleatoric=bool(_get(efe, "opax_aleatoric", True)),
+            prag_samples=int(_get(efe, "prag_samples", 1)),
         )
 
     def g(self, terms: EFETerms) -> jnp.ndarray:
@@ -78,6 +80,14 @@ def param_ig_step(parts, state: dict, action: jnp.ndarray, settings: EFESettings
     """遷移 (s_t, a_t) → z_{t+1} についての、パラメータの情報利得。"""
     if settings.param_ig == "none":
         return jnp.float32(0.0)
+    if settings.param_ig == "oracle_count":
+        # 行動ごとの正解の値の表 (A,)（analytic/param_table.py）。計画の中での縮みは入れない。
+        table = _part(parts, "param_table")
+        if table is None:
+            raise ValueError(
+                "efe.param_ig=oracle_count には param_table が要ります（train.py が OracleParamTable から渡します）。"
+            )
+        return jnp.dot(action.astype(jnp.float32).reshape(-1), table.astype(jnp.float32))
     ensemble = _part(parts, "ensemble")
     if ensemble is None:
         raise ValueError(
@@ -128,6 +138,21 @@ def state_ig_step(parts, next_state: dict, prior, settings: EFESettings, key: ja
     raise ValueError(f"未知の状態の情報利得: {kind}")
 
 
+def _extra_prag(parts, next_state: dict, prior, n: int, key: jax.Array) -> jnp.ndarray:
+    """p(z_{t+1}|h_{t+1}) から z を n 個追加で引き、報酬の平均の和を返す（efe.prag_samples）。
+
+    実用項 E_{q(z')}[r] を 1 サンプルではなく M サンプルの平均で評価するため。ロールアウトの
+    続きは imagine_step の 1 個目のサンプルで進めるので、M = 1 なら今までと同じ乱数・結果になる。
+    """
+    keys = jax.vmap(lambda i: jax.random.fold_in(jax.random.fold_in(key, 3), i))(jnp.arange(n))
+    stochs = jax.vmap(lambda k: parts.rssm._sample(prior, k))(keys)
+
+    def reward(stoch):
+        return parts.reward_decoder(parts.rssm.feature({"deter": next_state["deter"], "stoch": stoch})).mean()
+
+    return jnp.sum(jax.vmap(reward)(stochs))
+
+
 def imagine_step(parts, state: dict, action: jnp.ndarray, settings: EFESettings, key: jax.Array):
     """想像の 1 歩。(次の状態, EFETerms) を返す。"""
     # 事前分布のサンプルには key をそのまま使う（旧 efe.py と同じ乱数になる）。
@@ -139,6 +164,8 @@ def imagine_step(parts, state: dict, action: jnp.ndarray, settings: EFESettings,
     feat = parts.rssm.feature(next_state)
     if settings.w_prag:
         prag = parts.reward_decoder(feat).mean()
+        if settings.prag_samples > 1:
+            prag = (prag + _extra_prag(parts, next_state, prior, settings.prag_samples - 1, key)) / settings.prag_samples
     else:
         prag = jnp.float32(0.0)
     state_ig = state_ig_step(parts, next_state, prior, settings, k_state)

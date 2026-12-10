@@ -180,7 +180,7 @@ def _create_extra_parts(config, rssm: RSSM, encoder: Encoder, feat_dim: int, adi
     param_ig = config.efe.param_ig
     state_ig = config.state_ig_kind
     ens = config.ensemble
-    if param_ig != "none":
+    if param_ig not in ("none", "oracle_count"):  # oracle_count は計器を使わない（表を外から渡す）
         common = dict(
             in_dim=(feat_dim if ens.inputs == "feat" else rssm.deter_dim) + adim,
             inputs=ens.inputs,
@@ -201,6 +201,7 @@ def _create_extra_parts(config, rssm: RSSM, encoder: Encoder, feat_dim: int, adi
                 prior_scale=ens.prior_scale,
                 prior_units=ens.prior_units,
                 prior_layers=ens.prior_layers,
+                anchor=ens.anchor,
                 **common,
             )
     if state_ig == "kl_mc_embed":
@@ -276,8 +277,11 @@ def _world_model_forward(
     key: jax.Array,
     sid: jnp.ndarray | None = None,
     term: jnp.ndarray | None = None,
+    n_data: jnp.ndarray | None = None,
 ) -> tuple[jnp.ndarray, dict[str, jnp.ndarray], dict[str, jnp.ndarray]]:
     """実系列を1回 observe し、損失と各時刻の outs を返す。
+
+    n_data はリプレイの遷移の数（ensemble.anchor が none 以外のとき、計器の正則化の係数に使う）。
 
     バッチは観測にそろえた並び（replay_buffer.py の冒頭）。時刻 t では
     直前の状態 s_{t-1} と、obs[t] を生んだ行動 act[t] から h_t を作り、obs[t] で事後 s_t を出す。
@@ -358,7 +362,7 @@ def _world_model_forward(
         wm_total = wm_total + float(ac.con_scale) * con_loss
         con_metrics["loss/con"] = con_loss
     # 計器と補助の頭の損失も同じ勾配で学習する。loss/total は以前と比べられるよう世界モデルだけの値にする。
-    aux_total, aux_metrics = _aux_losses(agent, outs, actions, embeds, reset, config, key, sid)
+    aux_total, aux_metrics = _aux_losses(agent, outs, actions, embeds, reset, config, key, sid, n_data)
     total = wm_total + aux_total
     metrics = {
         "loss/total": wm_total,
@@ -376,7 +380,7 @@ def _world_model_forward(
     return total, metrics, outs
 
 
-def _aux_losses(agent, outs, actions, embeds, reset, config, key, sid=None):
+def _aux_losses(agent, outs, actions, embeds, reset, config, key, sid=None, n_data=None):
     """計器と補助の頭の損失。入力と教師は勾配を止めるので、世界モデル本体には効かない。
 
     ensemble:       (s_{t-1}, a_{t-1}) → 事後 z_t（a_{t-1} は act[t]、obs[t] を生んだ行動）。
@@ -384,6 +388,10 @@ def _aux_losses(agent, outs, actions, embeds, reset, config, key, sid=None):
                     ensemble.bootstrap_keep < 1 のときは、遷移ごとに固定したマスクで
                     各メンバーが使うデータを変える（Osband 2018 の ensemble_buffer）。
                     マスクはリプレイの通し番号 sid から決めるので、同じ遷移には毎回同じマスクが出る。
+                    ensemble.anchor が none 以外のときは、事前分布への引き戻し
+                    anchor_scale / (keep · n_data) · mean_k penalty_k を足す（anchored ensemble）。
+                    損失は遷移あたりの平均なので、「データ項 = n 個の和」と同じ比にするには
+                    正則化を 1/n にする（Adam は損失全体の大きさを打ち消すため、こちらで比を作る）。
     embed_head:     事後の潜在 s_t → エンコーダの埋め込み e_t（二乗誤差）
     latent_kl_head: 事後の潜在 s_t → KL(事後‖事前)_t（LBS の内的報酬）
     """
@@ -421,8 +429,16 @@ def _aux_losses(agent, outs, actions, embeds, reset, config, key, sid=None):
         else:
             per = jax.vmap(jax.vmap(agent.ensemble.loss))(x, target, keys)
             ens_loss = (per * mask).sum() / jnp.maximum(mask.sum(), 1.0)
-        total = total + config.ensemble.loss_scale * ens_loss
         metrics["loss/ensemble"] = ens_loss
+        if getattr(agent.ensemble, "anchor", None) is not None:
+            if n_data is None:
+                raise ValueError("ensemble.anchor には、バッチの n_data（リプレイの遷移の数）が必要です。")
+            penalty = agent.ensemble.anchor_penalty().mean()
+            coef = float(config.ensemble.anchor_scale) / (keep * jnp.maximum(jnp.asarray(n_data, jnp.float32), 1.0))
+            ens_loss = ens_loss + coef * penalty
+            metrics["ensemble/anchor_penalty"] = penalty
+            metrics["ensemble/anchor_coef"] = coef
+        total = total + config.ensemble.loss_scale * ens_loss
     if agent.embed_head is not None:
         pred = jax.vmap(jax.vmap(agent.embed_head))(feats)
         embed_loss = 0.5 * jnp.square(pred - sg(embeds)).sum(-1).mean()
@@ -448,6 +464,7 @@ def world_model_loss(
     key: jax.Array,
     sid: jnp.ndarray | None = None,
     term: jnp.ndarray | None = None,
+    n_data: jnp.ndarray | None = None,
 ) -> tuple[jnp.ndarray, dict[str, jnp.ndarray]]:
     """実データの系列に対する世界モデルの損失。小さいほどよい。
 
@@ -461,7 +478,7 @@ def world_model_loss(
     この和が、変分自由エネルギーに相当する学習目標である。
     """
     total, metrics, _outs = _world_model_forward(
-        agent, obs, act, rew, reset, config, key, sid, term
+        agent, obs, act, rew, reset, config, key, sid, term, n_data
     )
     return total, metrics
 
@@ -489,6 +506,7 @@ def make_wm_step(config: Config):
             key,
             batch.get("sid"),
             batch.get("term"),
+            batch.get("n_data"),
         )
 
     @eqx.filter_jit
@@ -560,7 +578,7 @@ def joint_loss(agent: Agent, batch: dict[str, Any], config: Config, key: jax.Arr
     obs, act, rew, reset = batch["obs"], batch["act"], batch["rew"], batch["reset"]
     term = batch.get("term")
     wm_total, metrics, outs = _world_model_forward(
-        agent, obs, act, rew, reset, config, k_wm, batch.get("sid"), term
+        agent, obs, act, rew, reset, config, k_wm, batch.get("sid"), term, batch.get("n_data")
     )
     B, L = rew.shape
     K = min(int(ac.imag_last) or L, L)
@@ -741,6 +759,21 @@ def _efe_outs(
     return outs
 
 
+class _PartsWithTable:
+    """Agent に、行動ごとの正解のパラメータ情報利得の表を添えた部品の束（efe.param_ig=oracle_count）。
+
+    属性は Agent へ委ねる。表を Agent の pytree に入れないのは、オプティマイザの対象にしないため。
+    JIT の中で作って使うだけの Python の入れ物。
+    """
+
+    def __init__(self, agent: Agent, param_table: jnp.ndarray):
+        self._agent = agent
+        self.param_table = param_table
+
+    def __getattr__(self, name):
+        return getattr(self._agent, name)
+
+
 @eqx.filter_jit
 def step_latent_and_action(
     agent: Agent,
@@ -751,6 +784,7 @@ def step_latent_and_action(
     key_act: jax.Array,
     is_first: jnp.ndarray,
     config: Config,
+    param_table: jnp.ndarray | None = None,
 ) -> tuple[dict[str, jnp.ndarray], dict[str, jnp.ndarray], dict[str, jnp.ndarray]]:
     """観測1件から (事後状態, 行動辞書, 記録用の値) を返す。収集ループの1手。
 
@@ -760,12 +794,15 @@ def step_latent_and_action(
 
     記録用の値は EFE の各項（_efe_outs）。方策モードで項を計算する乱数は key_act から
     fold_in で作るので、行動のサンプルと事後の乱数は以前と変わらない。
+
+    param_table は efe.param_ig=oracle_count のときの、行動ごとの正解の情報利得 (A,)。
     """
     state = get_posterior_state(
         agent, prev_state, prev_action, obs, key_post, is_first=is_first
     )
-    action_vec, info = _action_vector(agent, state, config, key_act)
-    outs = _efe_outs(agent, state, action_vec, info, config, jax.random.fold_in(key_act, 7))
+    parts = agent if param_table is None else _PartsWithTable(agent, param_table)
+    action_vec, info = _action_vector(parts, state, config, key_act)
+    outs = _efe_outs(parts, state, action_vec, info, config, jax.random.fold_in(key_act, 7))
     act_key = next(iter(agent.act_space.keys()))
     return state, {act_key: action_vec}, outs
 

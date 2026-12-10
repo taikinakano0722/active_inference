@@ -679,9 +679,9 @@ PDF が `references/model/` にあるものはリンクを付けた。
 | [P4] | Hafner et al. *Mastering Atari with Discrete World Models (DreamerV2).* ICLR 2021（[PDF](<../../../../references/model/basic_world_model/Hafner et al. - 2022 - Mastering Atari with Discrete World Models.pdf>)） | カテゴリ潜在 |
 | [P5] | Fountas et al. *Deep Active Inference Agents Using Monte-Carlo Methods.* NeurIPS 2020（[PDF](<../../../../references/model/active_inference/Fountas et al. - Deep active inference agents using Monte-Carlo methods.pdf>)） | 想像の中で EFE をサンプルで見積もる考え方 |
 | [P6] | Houlsby et al. *Bayesian Active Learning for Classification and Preference Learning (BALD).* 2011（PDF はなし） | `bald_cat` |
-| [P7] | Shyam et al. *Model-Based Active Exploration (MAX).* ICML 2019（[PDF](<../../../../references/model/active_inference/Shyam et al. - 2019 - Model-Based Active Exploration.pdf>)） | アンサンブルを計器に使う考え方 |
-| [P8] | Sekar et al. *Planning to Explore via Self-Supervised World Models (Plan2Explore).* ICML 2020（[PDF](<../../../../references/model/active_inference/Sekar et al. - 2020 - Planning to Explore via Self-Supervised World Models.pdf>)） | アンサンブルの不一致を探索に使う考え方 |
-| [P9] | Osband, Aslanides, Cassirer. *Randomized Prior Functions for Deep Reinforcement Learning.* NeurIPS 2018（[PDF](<../../../../references/model/active_inference/Osband et al. - 2018 - Randomized Prior Functions for Deep Reinforcement Learning.pdf>)） | ランダムな事前関数とブートストラップ（5.7 節） |
+| [P7] | Shyam et al. *Model-Based Active Exploration (MAX).* ICML 2019（[PDF](<../../../../references/model/exploration/Shyam et al. - 2019 - Model-Based Active Exploration.pdf>)） | アンサンブルを計器に使う考え方 |
+| [P8] | Sekar et al. *Planning to Explore via Self-Supervised World Models (Plan2Explore).* ICML 2020（[PDF](<../../../../references/model/exploration/Sekar et al. - 2020 - Planning to Explore via Self-Supervised World Models.pdf>)） | アンサンブルの不一致を探索に使う考え方 |
+| [P9] | Osband, Aslanides, Cassirer. *Randomized Prior Functions for Deep Reinforcement Learning.* NeurIPS 2018（[PDF](<../../../../references/model/exploration/Osband et al. - 2018 - Randomized Prior Functions for Deep Reinforcement Learning.pdf>)） | ランダムな事前関数とブートストラップ（5.7 節） |
 | [P10] | Seitzer et al. *On the Pitfalls of Heteroscedastic Uncertainty Estimation with Probabilistic Neural Networks (β-NLL).* ICLR 2022（PDF はなし） | 観測ヘッド `learned_gauss` の損失 |
 
 部品と論文の詳しい対応（元の実装との照合テストを含む）は [R6] の 7 章。

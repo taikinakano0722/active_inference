@@ -13,7 +13,7 @@ STATE_IG_ALIASES = {
     "kl_mc_embed": "kl_mc_embed",
     "latent_kl": "latent_kl",
 }
-PARAM_IG_KINDS = ("none", "p2e", "bald_cat", "bald_cat_mc", "jrd", "opax", "mc_dropout")
+PARAM_IG_KINDS = ("none", "p2e", "bald_cat", "bald_cat_mc", "jrd", "opax", "mc_dropout", "oracle_count")
 
 
 def resolve_state_ig(name: str) -> str:

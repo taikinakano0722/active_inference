@@ -89,8 +89,11 @@ def _capture_buffers() -> None:
 
 def _data_inputs(agent, config, buffer, n_batches: int, rng, key):
     """学習と同じ形で系列を引き、(x, arm) を返す。x: (N, F)、arm: (N,)。"""
+    # 使うのは outs だけ。n_data は ensemble.anchor の損失の係数にしか効かないので 1 でよい。
     fwd = eqx.filter_jit(
-        lambda ag, b, k: _world_model_forward(ag, b["obs"], b["act"], b["rew"], b["reset"], config, k, b.get("sid"))[2]
+        lambda ag, b, k: _world_model_forward(
+            ag, b["obs"], b["act"], b["rew"], b["reset"], config, k, b.get("sid"), None, jnp.float32(1.0)
+        )[2]
     )
     xs, arms = [], []
     for i in range(n_batches):

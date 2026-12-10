@@ -180,7 +180,11 @@ def validate_config(config: Config) -> None:
         raise ValueError(f"planner.select は argmin か softmax: {config.planner.select}")
     if config.planner.select == "softmax" and not float(config.planner.gamma) > 0:
         raise ValueError(f"planner.gamma は正にしてください: {config.planner.gamma}")
-    if config.ensemble.size < 2 and config.efe.param_ig != "none":
+    if config.efe.param_ig == "oracle_count" and config.env.name != "bandit":
+        raise ValueError("efe.param_ig=oracle_count はバンディット（env.name=bandit）専用です（腕の回数から正解の値を出す）。")
+    if int(config.efe.prag_samples) < 1:
+        raise ValueError(f"efe.prag_samples は 1 以上にしてください: {config.efe.prag_samples}")
+    if config.ensemble.size < 2 and config.efe.param_ig not in ("none", "oracle_count"):
         raise ValueError("パラメータの情報利得には ensemble.size >= 2 が必要です。")
     ens = config.ensemble
     if ens.prior_scale < 0:
@@ -191,6 +195,12 @@ def validate_config(config: Config) -> None:
         raise ValueError("ensemble.prior_units と prior_layers は 0 以上にしてください（0 は units / layers と同じ）。")
     if config.efe.param_ig == "mc_dropout" and (ens.prior_scale > 0 or ens.bootstrap_keep < 1.0):
         raise ValueError("mc_dropout には ensemble.prior_scale と bootstrap_keep は使えません（EnsembleHead 専用）。")
+    if ens.anchor not in ("none", "init", "zero"):
+        raise ValueError(f"ensemble.anchor は none / init / zero のどれか: {ens.anchor}")
+    if ens.anchor != "none" and config.efe.param_ig == "mc_dropout":
+        raise ValueError("mc_dropout には ensemble.anchor は使えません（EnsembleHead 専用）。")
+    if not float(ens.anchor_scale) >= 0:
+        raise ValueError(f"ensemble.anchor_scale は 0 以上にしてください: {ens.anchor_scale}")
     if ens.inputs not in ("feat", "deter"):
         raise ValueError(f"ensemble.inputs は feat か deter: {ens.inputs}")
     if config.efe.kl_samples < 1:

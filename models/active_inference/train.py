@@ -234,7 +234,7 @@ def initial_carry(env: Env, agent: Agent | None, key: jax.Array) -> dict[str, An
     }
 
 
-def make_policy(env: Env, agent: Agent | None, config: Config, random: bool = False):
+def make_policy(env: Env, agent: Agent | None, config: Config, random: bool = False, param_source=None):
     """Driver に渡す方策 policy(carry, obs) -> (carry, acts, outs) を作る。
 
     行動の出どころは2通り。
@@ -245,6 +245,9 @@ def make_policy(env: Env, agent: Agent | None, config: Config, random: bool = Fa
 
     carry の乱数キーは、どちらの枝でも毎ステップ 3 つに割る（以前の収集ループと同じ乱数列）。
     k_act は行動のサンプル用、k_post は事後分布のサンプル用。
+
+    param_source（analytic/param_table.OracleParamTable）を渡すと、行動を選ぶたびに
+    正解のパラメータ情報利得の表を step_latent_and_action に渡す（efe.param_ig=oracle_count）。
     """
     act_space = agent_act_space(env.act_space)
 
@@ -265,6 +268,7 @@ def make_policy(env: Env, agent: Agent | None, config: Config, random: bool = Fa
             k_act,
             is_first,
             config,
+            None if param_source is None else jnp.asarray(param_source.table()),
         )
         # 環境の step は numpy を受け取る。状態はデバイスに残す。
         action = {k: np.asarray(v) for k, v in action_jax.items()}
@@ -285,6 +289,7 @@ def collect_episode(
     max_steps: int | None = None,
     callbacks: Sequence[Callable[[dict[str, Any]], None]] = (),
     policy=None,
+    param_source=None,
 ) -> tuple[dict[str, Any], float, jax.Array]:
     """環境と1エピソード対話し、遷移の辞書と合計報酬を返す。
 
@@ -294,6 +299,7 @@ def collect_episode(
     方策は make_policy（random と agent で決まる）。policy を渡したときはそれを使う
     （スクリプト収集や oracle。署名は make_policy と同じで、carry に "key" を持つこと）。
     callbacks は Driver の on_step に足すコールバック（記録用。logger.RunLogger.on_step など）。
+    param_source は make_policy に渡す（efe.param_ig=oracle_count。数え上げは呼び出し側が callbacks に入れる）。
 
     max_steps が None のときは、環境が is_last を返すまで続ける。
     数を渡したときは、is_last より先でもその歩数で打ち切る。継続する環境では
@@ -310,7 +316,7 @@ def collect_episode(
     for fn in callbacks:
         driver.on_step(fn)
     if policy is None:
-        policy = make_policy(env, agent, config, random=random)
+        policy = make_policy(env, agent, config, random=random, param_source=param_source)
     driver.reset(initial_carry(env, None if random else agent, key))
     driver(policy, steps=int(max_steps or 0), episodes=1)
     assert recorder.episode is not None
@@ -418,7 +424,17 @@ def batch_to_jax(batch: dict[str, Any]) -> dict[str, Any]:
     if "sid" in batch:
         # ブートストラップのマスク用の通し番号。uint32 に収まる範囲で回す。
         out["sid"] = jnp.asarray(np.asarray(batch["sid"]) % (2**32), dtype=jnp.uint32)
+    if "n_data" in batch:
+        # 計器の正則化（ensemble.anchor）の係数に使う、リプレイの遷移の数。
+        out["n_data"] = jnp.asarray(batch["n_data"], dtype=jnp.float32)
     return out
+
+
+def n_transitions(buffer: ReplayBuffer | StreamReplayBuffer) -> int:
+    """リプレイにある遷移（行動）の数。Stream は観測の数で近似する（エピソード先頭の分だけ多い）。"""
+    if isinstance(buffer, StreamReplayBuffer):
+        return len(buffer)
+    return int(sum(len(ep["rew"]) for ep in buffer._episodes))
 
 
 @eqx.filter_jit
@@ -514,6 +530,8 @@ def _train_on_chunk(
         return agent, wm_opt_state, pol_opt_state, key, done_updates
     for i in range(n_updates):
         batch = buffer.sample_paths(config.batch_size, config.seq_len, rng)
+        if config.ensemble.anchor != "none":
+            batch["n_data"] = np.float32(n_transitions(buffer))
         batch = batch_to_jax(batch)
         key, k_step = jax.random.split(key)
         done = done_updates + i + 1
@@ -540,6 +558,7 @@ def train(
     agent: Agent | None = None,
     logger=None,
     callbacks: Sequence[Callable[[dict[str, Any]], None]] = (),
+    param_source=None,
 ) -> Agent:
     """環境と設定を受け取り、収集と更新を n_rounds 周繰り返す。
 
@@ -564,6 +583,11 @@ def train(
     """
     config = config or Config()
     _validate_train_config(config)
+    # efe.param_ig=oracle_count: 腕の回数を数え、正解の情報利得の表を方策へ渡す（ランダム収集の歩も数える）。
+    if param_source is None:
+        param_source = make_param_source(env, config)
+    if param_source is not None:
+        callbacks = [param_source.on_step, *callbacks]
 
     # JAX の乱数はキーを split して配る。同じキーを二つの用途に使い回さない。
     key = jax.random.PRNGKey(config.seed)
@@ -646,7 +670,7 @@ def train(
                 actor = None if random else agent
                 ep, ret, key = collect_episode(
                     env, actor, config, k_ep, random=random, max_steps=remaining,
-                    callbacks=callbacks, policy=policy,
+                    callbacks=callbacks, policy=policy, param_source=param_source,
                 )
                 taken = len(ep["rew"])
                 if taken <= 0:
@@ -677,7 +701,8 @@ def train(
                 key, k_ep = jax.random.split(key)
                 actor = None if random else agent
                 ep, ret, key = collect_episode(
-                    env, actor, config, k_ep, random=random, callbacks=callbacks, policy=policy
+                    env, actor, config, k_ep, random=random, callbacks=callbacks, policy=policy,
+                    param_source=param_source,
                 )
                 taken = len(ep["rew"])
                 if taken <= 0:
@@ -763,6 +788,15 @@ def make_env(config: Config):
     raise ValueError(f"未知の env.name: {e.name}")
 
 
+def make_param_source(env: Env, config: Config):
+    """efe.param_ig=oracle_count なら OracleParamTable、それ以外は None。"""
+    if config.efe.param_ig != "oracle_count":
+        return None
+    from active_inference.analytic.param_table import OracleParamTable
+
+    return OracleParamTable(env, config)
+
+
 def evaluate(
     env: Env,
     agent: Agent,
@@ -770,12 +804,20 @@ def evaluate(
     n_episodes: int,
     key: jax.Array,
     callbacks: Sequence[Callable[[dict[str, Any]], None]] = (),
+    param_source=None,
 ) -> list[float]:
-    """更新せずに n_episodes 本回し、各エピソードの合計報酬を返す。行動は収集と同じ make_policy。"""
+    """更新せずに n_episodes 本回し、各エピソードの合計報酬を返す。行動は収集と同じ make_policy。
+
+    param_source は train() に渡したものを続けて使う（回数を持ち越す）。None なら新しく作る。
+    """
+    if param_source is None:
+        param_source = make_param_source(env, config)
+    if param_source is not None:
+        callbacks = [param_source.on_step, *callbacks]
     returns = []
     for _ in range(n_episodes):
         key, k_ep = jax.random.split(key)
-        _, ret, _ = collect_episode(env, agent, config, k_ep, callbacks=callbacks)
+        _, ret, _ = collect_episode(env, agent, config, k_ep, callbacks=callbacks, param_source=param_source)
         returns.append(ret)
     return returns
 
@@ -827,11 +869,13 @@ def main(argv=None) -> None:
 
             # oracle の書き足した oracle/*_first を rec が記録するよう、rec より前に置く。
             callbacks.insert(0, make_oracle(env, config).shadow_step)
-        agent = train(env, config, logger=rec.train_metrics, callbacks=callbacks)
+        param_source = make_param_source(env, config)
+        agent = train(env, config, logger=rec.train_metrics, callbacks=callbacks, param_source=param_source)
         if n_eval > 0:
             rec.set_mode("eval")
             evaluate(
                 env, agent, config, n_eval, jax.random.PRNGKey(config.seed + 1), callbacks=callbacks,
+                param_source=param_source,
             )
     finally:
         rec.close()

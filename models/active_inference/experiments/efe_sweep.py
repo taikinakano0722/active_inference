@@ -21,6 +21,9 @@ scope_viewer の basedir は <root>（実験 = sweep、run = 条件）。
   conditions  4 章。学習ありの T 迷路で 2³ = 8 条件。モデルはデータ（self / scripted）も振る
   beta        4 章。β_state × β_param の格子
   mountain_car  3 章（ホライズン）。モデルだけ
+  ig_value    パラメータ情報利得の上限の確認（reports/2026-12-10_param_ig_value）。バンディットで、
+              実用項の 1 サンプル / 16 サンプル平均、正解の値（oracle_count）、計器（rpf）を比べる
+  ig_many     同じ比較を 20 本の腕（bandit_many）で。ランダムは 40 回だけで、探索の余地が残る。rpf_boot も足す
 """
 
 from __future__ import annotations
@@ -173,6 +176,27 @@ def build(sweep: str, agent: str, seeds: list[int], data: list[str]) -> list[Run
                 w = terms(1, 1 if t == "all" else 0, pw)
                 for inst, extra in instruments.items():
                     add(f"{inst}_{sfx}_pw{pw}", "model", envs + extra, w, {**tag, "cond": inst, "pw": pw}, data)
+    elif sweep in ("ig_value", "ig_many"):
+        # 正しい情報利得を入れたら、深層エージェントの行動は良くなるか。世界モデルとプランナーは同じ。
+        # ig_many は 20 本の腕（bandit_many）。ランダムでは集めきれず、探索の余地が残る。
+        envs = ["bandit"] if sweep == "ig_value" else ["bandit", "bandit_many"]
+        m16 = {"efe.prag_samples": 16}
+        conds = {
+            "prag_m16": ([], {**TERM_SETS["prag"], **m16}),
+            "oracle_ig": ([], {**TERM_SETS["param"], **m16, "efe.param_ig": "oracle_count"}),
+            "rpf_ig": (["rpf"], {**TERM_SETS["param"], **m16}),
+        }
+        if sweep == "ig_value":
+            conds = {"prag_m1": ([], TERM_SETS["prag"]), **conds}
+        else:
+            conds["rpf_boot_ig"] = (["rpf_boot"], {**TERM_SETS["param"], **m16})
+        if "oracle" in _agents(agent):
+            add("param", "oracle", envs, TERM_SETS["param"], {"cond": "oracle"})
+            if sweep == "ig_many":
+                add("prag", "oracle", envs, TERM_SETS["prag"], {"cond": "oracle_prag"})
+        if "model" in _agents(agent):
+            for cond, (extra, w) in conds.items():
+                add(cond, "model", [*envs, *extra], w, {"cond": cond}, data)
     elif sweep == "mountain_car":
         for h in (1, 5, 10, 20):
             for cond in ("prag", "state"):
@@ -183,7 +207,7 @@ def build(sweep: str, agent: str, seeds: list[int], data: list[str]) -> list[Run
     return runs
 
 
-SWEEPS = ("sigma_cue", "gamma", "tv", "bandit", "nav2d", "conditions", "beta", "mountain_car", "rpf", "rpf_tmaze")
+SWEEPS = ("sigma_cue", "gamma", "tv", "bandit", "nav2d", "conditions", "beta", "mountain_car", "rpf", "rpf_tmaze", "ig_value", "ig_many")
 
 
 def launch(run: Run, root: Path, extra: list[str], force: bool, dry_run: bool) -> tuple[str, int]:

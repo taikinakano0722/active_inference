@@ -54,13 +54,18 @@ defaults:
   epistemic_weight: 1.0
   pragmatic_weight: 1.0
   efe:
-    # パラメータ（遷移 B）の情報利得。none | p2e | bald_cat | bald_cat_mc | jrd | opax | mc_dropout
+    # パラメータ（遷移 B）の情報利得。none | p2e | bald_cat | bald_cat_mc | jrd | opax | mc_dropout | oracle_count
+    # oracle_count はバンディット専用の正解: 腕を引いた回数と真の σ から ½ log(1 + v_a/σ_a²) を出す
+    # （analytic/param_table.py。計器は作らない。正しい値を入れたら行動が良くなるかの上限の確認用）。
     param_ig: none
     param_weight: 1.0
     # kl_mc / kl_mc_embed で引く観測（または潜在）の数 M
     kl_samples: 8
     # bald_cat_mc で混合分布から引く z の数
     bald_samples: 64
+    # 実用項を、想像の各歩で p(z'|h') から引いた z' の何個の平均で評価するか。1 なら今までどおり 1 サンプル
+    # （ロールアウトの続きは 1 個目のサンプルで進める）。1 サンプルでは z' が持つ報酬のばらつきで G が揺れる。
+    prag_samples: 1
     # opax: 対数を取るか、偶然の不確かさで割るか（OPAX の evaluate_for_exploration の引数）
     opax_log: True
     opax_aleatoric: True
@@ -83,6 +88,13 @@ defaults:
     # ブートストラップ: 各遷移を各メンバーが学習に使う確率（Osband 2018 の ensemble_buffer は 0.5）。
     # マスクは遷移ごとに固定（リプレイの通し番号から決める）。1.0 で無効（全員が全部を使う）。
     bootstrap_keep: 1.0
+    # 事前分布への正則化（anchored ensemble）。none（今まで）| init（初期値へ引き戻す。Pearce ら 2020）|
+    # zero（0 へ引き戻す。Osband 2018 の式 (5)。事前関数と組で使う）。罰則は
+    #   anchor_scale / N · Σ_k Σ_i (φ_ki − φ⁰_ki)² / (2 σ²_層)
+    # で、N はリプレイの遷移の数（ブートストラップ時は bootstrap_keep · N）、σ²_層 は初期値の分散。
+    # Adam は損失全体の大きさを打ち消すので、データ項を N 倍する代わりに正則化を 1/N にする。
+    anchor: none
+    anchor_scale: 1.0
     # 計器（と事前関数）の入力。feat = [h, z] と a（今まで）、deter = h と a だけ（Plan2Explore の
     # ensemble_model_type=1 と同じ）。z はサンプルなので、同じ状態・行動でも入力が揺れる。
     inputs: feat
@@ -387,6 +399,21 @@ bandit:
   run: {eval_episodes: 2}
   env: {name: bandit}
 
+bandit_many:          # パラメータ情報利得の試験用。20 本の腕で、ランダムでは集めきれない（reports/2026-12-10_param_ig_value）
+  # μ は 0〜1 の等間隔、σ はすべて 0.5。最初のランダムは 40 回（各腕 2 回）だけ。1 エピソード 20 回で更新を細かくし、
+  # 合計 2 + 8 × 18 = 146 エピソード（2920 回）。候補は 20 本を全列挙できるよう 32。
+  # 少ないデータでは世界モデルの報酬予測が理想のベイズ推論より大きく劣る（wm_diag、results/wm_diag/bandit_len20_*）ので、
+  # ランダムを 0 にはしない。
+  env: {bandit: {means: [0.0, 0.0526, 0.1053, 0.1579, 0.2105, 0.2632, 0.3158, 0.3684, 0.4211, 0.4737,
+                         0.5263, 0.5789, 0.6316, 0.6842, 0.7368, 0.7895, 0.8421, 0.8947, 0.9474, 1.0],
+                 stds: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5,
+                        0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+                 length: 20}}
+  candidate_count: 32
+  random_episodes: 2
+  collect_episodes: 8
+  n_rounds: 19
+
 bandit_swap:          # 合計 30 エピソード（3000 回）の半分で μ と σ を逆順にする
   env: {bandit: {swap_at: 1500}}
 
@@ -480,6 +507,10 @@ rpf_boot:          # 両方（論文の BSP にあたる）
   ensemble: {prior_scale: 10.0, bootstrap_keep: 0.5}
 ens_deter:         # 計器の入力を h と a だけにする（z を入れない）
   ensemble: {inputs: deter}
+anchor:            # 初期値へ引き戻す正則化（anchored ensemble、Pearce ら 2020）
+  ensemble: {anchor: init}
+rpf_anchor:        # 事前関数 ＋ ブートストラップ ＋ 0 への正則化（Osband 2018 の式 (5) の要素をそろえる）
+  ensemble: {prior_scale: 10.0, bootstrap_keep: 0.5, anchor: zero}
 
 # テスト用の小さなモデル
 tiny:

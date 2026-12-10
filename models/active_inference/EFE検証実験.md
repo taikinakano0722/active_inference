@@ -807,6 +807,30 @@ python -m active_inference.experiments.efe_sweep --sweep rpf_tmaze --agent both 
 python -m active_inference.experiments.efe_plot --sweep rpf
 ```
 
+### 正解の情報利得・実用項の平均・事前への正則化（2026-12-10）
+
+[overview](reports/2026-12-09_param_ig_overview/README.md) のあとの 2 つの実験のための設定。どれも既定では無効で、計算は以前とビット単位で同じ。
+
+| キー | 既定 | 意味 |
+|---|---|---|
+| `efe.prag_samples` | 1 | 実用項を、想像の各歩で $p(z'\mid h')$ から引いた M 個の z′ での報酬の平均にする。ロールアウトの続きは 1 個目のサンプルで進める |
+| `efe.param_ig: oracle_count` | — | バンディット専用。腕を引いた回数と真の σ から、oracle と同じ $\tfrac12\log(1+v_a/\sigma_a^2)$ を行動ごとの表にして計画に渡す（[analytic/param_table.py](analytic/param_table.py)）。計器は作らない |
+| `ensemble.anchor` | none | 計器の重みを事前分布へ引き戻す。init: 初期値へ（anchored ensemble）、zero: 0 へ（Osband 2018 の式 (5)。事前関数と組で使う） |
+| `ensemble.anchor_scale` | 1.0 | 正則化の温度 ρ。罰則は $\rho/N \cdot \sum_i (\phi_i-\text{目標}_i)^2/(2\sigma^2_\text{層})$。N はリプレイの遷移の数（ブートストラップ時は keep·N）、$\sigma^2_\text{層}$ は初期値の二乗平均 |
+
+Adam は損失全体の大きさを打ち消すので、「データ項を N 個の和にする」代わりに、平均の損失のまま正則化を 1/N にしている（効くのは比だけ）。
+
+プリセット: `anchor`（`anchor: init`）、`rpf_anchor`（`prior_scale: 10`、`bootstrap_keep: 0.5`、`anchor: zero`）。
+
+```bash
+# 実験 1: 正しい情報利得を入れたら行動が良くなるか（バンディット。prag_m1 / prag_m16 / oracle_ig / rpf_ig と oracle）
+python -m active_inference.experiments.efe_sweep --sweep ig_value --agent both --seeds 0 1 2 --jobs 3
+# 実験 2: 正則化で、回数に対する計器の傾きが neural-linear の基準に近づくか
+CUDA_VISIBLE_DEVICES=1 python -m active_inference.experiments.param_ig_floor --seeds 0 1 2 \
+    --set ensemble.prior_scale=10 ensemble.bootstrap_keep=0.5 ensemble.anchor=zero \
+    --grid ensemble.anchor_scale=0.1,1,10
+```
+
 ---
 
 ## 8. 今回の変更で既存の実験に及ぶこと

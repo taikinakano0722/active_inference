@@ -23,7 +23,7 @@
 
 ## 1. 実装
 
-[Osband et al. 2018](../../../../references/model/active_inference/) の 3 章の式 (5) と Algorithm 1、4 章の ensemble_buffer に従った。
+[Osband et al. 2018](<../../../../references/model/exploration/Osband et al. - 2018 - Randomized Prior Functions for Deep Reinforcement Learning.pdf>) の 3 章の式 (5) と Algorithm 1、4 章の ensemble_buffer に従った。
 
 | 部品 | 中身 |
 |---|---|
