@@ -191,6 +191,8 @@ def validate_config(config: Config) -> None:
         raise ValueError("ensemble.prior_units と prior_layers は 0 以上にしてください（0 は units / layers と同じ）。")
     if config.efe.param_ig == "mc_dropout" and (ens.prior_scale > 0 or ens.bootstrap_keep < 1.0):
         raise ValueError("mc_dropout には ensemble.prior_scale と bootstrap_keep は使えません（EnsembleHead 専用）。")
+    if ens.inputs not in ("feat", "deter"):
+        raise ValueError(f"ensemble.inputs は feat か deter: {ens.inputs}")
     if config.efe.kl_samples < 1:
         raise ValueError("efe.kl_samples は 1 以上にしてください。")
     run = config.run

@@ -84,7 +84,7 @@ def param_ig_step(parts, state: dict, action: jnp.ndarray, settings: EFESettings
             f"efe.param_ig={settings.param_ig} には ensemble が要ります（Agent.create が作ります）。"
         )
     k_pred, k_ig = jax.random.split(key)
-    x = ensemble_input(parts.rssm, state, action)
+    x = ensemble_input(parts.rssm, state, action, ensemble.inputs)
     pred = ensemble.predict(x, k_pred)
     return param_ig_from_prediction(
         settings.param_ig,
@@ -96,10 +96,10 @@ def param_ig_step(parts, state: dict, action: jnp.ndarray, settings: EFESettings
     )
 
 
-def ensemble_input(rssm, state: dict, action: jnp.ndarray) -> jnp.ndarray:
-    return jnp.concatenate(
-        [rssm.feature(state), action.astype(jnp.float32).reshape(-1)], axis=-1
-    )
+def ensemble_input(rssm, state: dict, action: jnp.ndarray, inputs: str = "feat") -> jnp.ndarray:
+    """計器の入力。inputs が feat なら [h, z, a]、deter なら [h, a]（ensemble.inputs）。"""
+    s = rssm.feature(state) if inputs == "feat" else state["deter"]
+    return jnp.concatenate([s, action.astype(jnp.float32).reshape(-1)], axis=-1)
 
 
 def state_ig_step(parts, next_state: dict, prior, settings: EFESettings, key: jax.Array) -> jnp.ndarray:

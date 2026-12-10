@@ -83,6 +83,9 @@ defaults:
     # ブートストラップ: 各遷移を各メンバーが学習に使う確率（Osband 2018 の ensemble_buffer は 0.5）。
     # マスクは遷移ごとに固定（リプレイの通し番号から決める）。1.0 で無効（全員が全部を使う）。
     bootstrap_keep: 1.0
+    # 計器（と事前関数）の入力。feat = [h, z] と a（今まで）、deter = h と a だけ（Plan2Explore の
+    # ensemble_model_type=1 と同じ）。z はサンプルなので、同じ状態・行動でも入力が揺れる。
+    inputs: feat
 
   # kl_mc_embed の埋め込み予測頭と、latent_kl の KL 予測頭。
   aux:
@@ -475,6 +478,8 @@ boot:              # ブートストラップだけ
   ensemble: {bootstrap_keep: 0.5}
 rpf_boot:          # 両方（論文の BSP にあたる）
   ensemble: {prior_scale: 10.0, bootstrap_keep: 0.5}
+ens_deter:         # 計器の入力を h と a だけにする（z を入れない）
+  ensemble: {inputs: deter}
 
 # テスト用の小さなモデル
 tiny:

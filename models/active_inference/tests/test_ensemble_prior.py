@@ -20,6 +20,7 @@ from active_inference.components.ensemble import EnsembleHead
 from active_inference.config import make_config
 from active_inference.efe.param_ig import param_ig_from_prediction
 from active_inference.envs.info_grid import InfoGridEnv
+from active_inference.spaces import action_dim
 from active_inference.replay_buffer import ReplayBuffer, StreamReplayBuffer
 from active_inference.train import train
 
@@ -201,7 +202,43 @@ def test_bootstrap_mask_is_fixed_per_sid():
     {"efe.param_ig": "mc_dropout", "ensemble.bootstrap_keep": 0.5},
     {"ensemble.prior_scale": -1.0},
     {"ensemble.bootstrap_keep": 0.0},
+    {"ensemble.inputs": "stoch"},
 ])
 def test_config_validation(over):
     with pytest.raises(ValueError):
         make_config("max_discrete", "tiny", **over)
+
+
+@pytest.mark.parametrize("param_ig", ["bald_cat", "mc_dropout"])
+def test_deter_inputs_ignore_z(param_ig):
+    """ensemble.inputs=deter では計器の入力が [h, a] になり、z を変えても予測も param_ig も変わらない。"""
+    from active_inference.efe.core import EFESettings, ensemble_input, param_ig_step
+
+    presets = ["ens_deter", "rpf"] if param_ig == "bald_cat" else ["ens_deter"]
+    cfg = make_config("max_discrete", "tiny", *presets, **{"efe.param_ig": param_ig})
+    env = InfoGridEnv(mode="reward", seed=0, max_steps=8)
+    agent = Agent.create(env.obs_space, env.act_space, cfg, jax.random.PRNGKey(0))
+    rssm = agent.rssm
+    st = rssm.initial()
+    st = {"deter": st["deter"] + 0.3, "stoch": st["stoch"]}
+    st2 = {"deter": st["deter"], "stoch": jax.random.normal(jax.random.PRNGKey(5), st["stoch"].shape)}
+    a = jnp.zeros(action_dim(agent.act_space)).at[0].set(1.0)
+    x = ensemble_input(rssm, st, a, agent.ensemble.inputs)
+    assert x.shape[-1] == rssm.deter_dim + a.shape[-1]
+    assert jnp.array_equal(x, ensemble_input(rssm, st2, a, agent.ensemble.inputs))
+    settings = EFESettings.from_config(cfg)
+    k = jax.random.PRNGKey(7)
+    assert float(param_ig_step(agent, st, a, settings, k)) == float(param_ig_step(agent, st2, a, settings, k))
+
+
+def test_feat_inputs_default_uses_z():
+    """既定（feat）では入力に z が入る（今までと同じ）。"""
+    from active_inference.efe.core import ensemble_input
+
+    cfg = make_config("max_discrete", "tiny")
+    assert cfg.ensemble.inputs == "feat"
+    env = InfoGridEnv(mode="reward", seed=0, max_steps=8)
+    agent = Agent.create(env.obs_space, env.act_space, cfg, jax.random.PRNGKey(0))
+    st = agent.rssm.initial()
+    a = jnp.zeros(action_dim(agent.act_space)).at[0].set(1.0)
+    assert ensemble_input(agent.rssm, st, a, agent.ensemble.inputs).shape[-1] == agent.rssm.feature(st).shape[-1] + a.shape[-1]

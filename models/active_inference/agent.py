@@ -182,7 +182,8 @@ def _create_extra_parts(config, rssm: RSSM, encoder: Encoder, feat_dim: int, adi
     ens = config.ensemble
     if param_ig != "none":
         common = dict(
-            in_dim=feat_dim + adim,
+            in_dim=(feat_dim if ens.inputs == "feat" else rssm.deter_dim) + adim,
+            inputs=ens.inputs,
             stoch_dim=rssm.stoch_dim,
             latent=rssm.stoch_type,
             classes=rssm.stoch_classes,
@@ -395,7 +396,7 @@ def _aux_losses(agent, outs, actions, embeds, reset, config, key, sid=None):
         )  # (B, T, F)
     if agent.ensemble is not None and outs["deter"].shape[1] > 1:
         prev = sg({"deter": outs["deter"][:, :-1], "stoch": outs["stoch"][:, :-1]})
-        x = jax.vmap(jax.vmap(lambda st, a: ensemble_input(agent.rssm, st, a)))(
+        x = jax.vmap(jax.vmap(lambda st, a: ensemble_input(agent.rssm, st, a, agent.ensemble.inputs)))(
             prev, sg(actions[:, 1:])
         )
         target = sg(outs["post_stats"][:, 1:])

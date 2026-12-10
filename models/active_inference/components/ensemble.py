@@ -8,6 +8,7 @@ RSSM 本体とは別のネットワークで、想像のロールアウトには
   prior_scale > 0 のときは、ランダムな事前関数（Osband et al. 2018 の式 (5)）を足す。
   メンバー k の出力は f_k(x) + prior_scale * p_k(x)。p_k は学習しない固定のランダムな MLP。
   データのある所では和が教師に合わせられて一致し、データの無い所では p_k の違いが残る。
+  ensemble.inputs が deter のときは、入力を (h_t, a_t) にする（z_t を入れない。Plan2Explore と同じ）。
 - DropoutHead: 1 個の MLP を Dropout 付きで K 回通す（MC Dropout、Fountas 2020 の考え方）。
 
 教師は勾配を止めた事後分布。損失は事後 q に対する交差エントロピー E_q[-log p_k(z)]。
@@ -62,6 +63,7 @@ class EnsembleHead(eqx.Module):
     members: MLP  # 先頭の軸 K に積み重ねたパラメータ
     priors: MLP | None  # 学習しない事前関数 p_k（prior_scale == 0 なら None）
     prior_scale: float = eqx.field(static=True)
+    inputs: str = eqx.field(static=True)
     latent: str = eqx.field(static=True)
     size: int = eqx.field(static=True)
     stoch_dim: int = eqx.field(static=True)
@@ -83,6 +85,7 @@ class EnsembleHead(eqx.Module):
         prior_scale: float = 0.0,
         prior_units: int = 0,
         prior_layers: int = 0,
+        inputs: str = "feat",
         key: jax.Array | None = None,
     ):
         if key is None:
@@ -106,6 +109,7 @@ class EnsembleHead(eqx.Module):
         else:
             self.priors = None
         self.latent = latent
+        self.inputs = inputs
         self.size = int(size)
         self.stoch_dim = int(stoch_dim)
         self.classes = int(classes)
@@ -141,6 +145,7 @@ class DropoutHead(eqx.Module):
 
     layers: tuple[eqx.nn.Linear, ...]
     rate: float = eqx.field(static=True)
+    inputs: str = eqx.field(static=True)
     latent: str = eqx.field(static=True)
     size: int = eqx.field(static=True)
     stoch_dim: int = eqx.field(static=True)
@@ -160,6 +165,7 @@ class DropoutHead(eqx.Module):
         rate: float = 0.1,
         min_std: float = 0.1,
         unimix: float = 0.01,
+        inputs: str = "feat",
         key: jax.Array | None = None,
     ):
         if key is None:
@@ -172,6 +178,7 @@ class DropoutHead(eqx.Module):
         self.layers = tuple(eqx.nn.Linear(a, b, key=k) for a, b, k in zip(dims[:-1], dims[1:], keys))
         self.rate = float(rate)
         self.latent = latent
+        self.inputs = inputs
         self.size = int(size)
         self.stoch_dim = int(stoch_dim)
         self.classes = int(classes)
