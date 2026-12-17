@@ -1,0 +1,7 @@
+# golden を作る環境（aif_ref）。コンテナには入れない。作り方は ../README.md。
+# 2026-12-06 に作った版。torch は CPU 版（--index-url https://download.pytorch.org/whl/cpu）。
+numpy==2.2.5
+pytest==9.1.1
+torch==2.14.1
+jax[cpu]==0.4.33
+chex==0.1.90

@@ -1,0 +1,857 @@
+
+######## ensemble.bootstrap_keep=0.5 ensemble.prior_scale=0
+周回 1/1: スクリプトで 4 エピソード集めます...
+  update 001 total=2.3639 recon=1.0068 rew=1.2471 kl=0.1100 ens=16.6828
+  update 010 total=2.0672 recon=0.8639 rew=1.0693 kl=0.1340 ens=16.5569
+  update 020 total=2.0077 recon=0.8220 rew=1.0676 kl=0.1181 ens=16.5768
+  update 030 total=2.0075 recon=0.7538 rew=1.0605 kl=0.1932 ens=16.4937
+  update 040 total=2.0536 recon=0.6080 rew=1.0447 kl=0.4009 ens=16.3075
+  update 050 total=2.2545 recon=0.3773 rew=1.0104 kl=0.8669 ens=15.7795
+  update 060 total=2.4648 recon=0.1161 rew=0.9625 kl=1.3863 ens=14.7482
+  update 070 total=2.0790 recon=0.0659 rew=0.9639 kl=1.0492 ens=13.7117
+  update 080 total=1.9383 recon=0.0849 rew=0.9650 kl=0.8884 ens=12.8007
+  update 090 total=2.1127 recon=0.1024 rew=0.9741 kl=1.0361 ens=11.5487
+  update 100 total=2.1043 recon=0.0511 rew=0.9598 kl=1.0934 ens=10.6022
+  update 110 total=2.1648 recon=0.0353 rew=0.9558 kl=1.1737 ens=9.9497
+  update 120 total=2.1169 recon=0.0324 rew=0.9547 kl=1.1298 ens=9.7864
+  update 130 total=2.1660 recon=0.0473 rew=0.9594 kl=1.1593 ens=9.4133
+  update 140 total=1.9496 recon=0.0242 rew=0.9533 kl=0.9721 ens=9.0825
+  update 150 total=1.9737 recon=0.0410 rew=0.9591 kl=0.9736 ens=8.7004
+  update 160 total=2.0366 recon=0.0340 rew=0.9555 kl=1.0472 ens=8.5235
+  update 170 total=2.0527 recon=0.0267 rew=0.9545 kl=1.0714 ens=8.0981
+  update 180 total=2.0158 recon=0.0278 rew=0.9553 kl=1.0326 ens=7.9838
+  update 190 total=2.1065 recon=0.0234 rew=0.9538 kl=1.1293 ens=7.7232
+  update 200 total=1.9827 recon=0.0174 rew=0.9527 kl=1.0126 ens=7.6210
+  update 210 total=2.0551 recon=0.0497 rew=0.9603 kl=1.0451 ens=7.6175
+  update 220 total=2.0897 recon=0.0509 rew=0.9603 kl=1.0785 ens=7.3729
+  update 230 total=2.0126 recon=0.0475 rew=0.9602 kl=1.0049 ens=7.1110
+  update 240 total=2.0309 recon=0.0467 rew=0.9597 kl=1.0245 ens=7.0676
+  update 250 total=2.1820 recon=0.0336 rew=0.9557 kl=1.1927 ens=6.9088
+  update 260 total=2.1925 recon=0.0349 rew=0.9572 kl=1.2004 ens=6.9272
+  update 270 total=2.1031 recon=0.0451 rew=0.9600 kl=1.0981 ens=6.9498
+  update 280 total=2.0945 recon=0.0553 rew=0.9629 kl=1.0763 ens=6.7149
+  update 290 total=2.0472 recon=0.0393 rew=0.9586 kl=1.0493 ens=6.7785
+  update 300 total=2.0417 recon=0.0231 rew=0.9523 kl=1.0662 ens=6.7195
+  update 310 total=2.1818 recon=0.0629 rew=0.9647 kl=1.1542 ens=6.7049
+  update 320 total=2.0060 recon=0.0564 rew=0.9622 kl=0.9874 ens=6.8046
+  update 330 total=2.0438 recon=0.0332 rew=0.9560 kl=1.0546 ens=6.7105
+  update 340 total=2.0439 recon=0.0261 rew=0.9546 kl=1.0632 ens=6.7289
+  update 350 total=2.1022 recon=0.0360 rew=0.9577 kl=1.1085 ens=6.6508
+  update 360 total=2.0965 recon=0.0346 rew=0.9568 kl=1.1050 ens=6.6446
+  update 370 total=2.0588 recon=0.0373 rew=0.9569 kl=1.0646 ens=6.7204
+  update 380 total=2.0864 recon=0.0287 rew=0.9553 kl=1.1023 ens=6.7087
+  update 390 total=2.1079 recon=0.0553 rew=0.9617 kl=1.0909 ens=6.6636
+  update 400 total=2.1302 recon=0.0264 rew=0.9540 kl=1.1498 ens=6.6586
+  update 410 total=2.2036 recon=0.0579 rew=0.9621 kl=1.1836 ens=6.7190
+  update 420 total=2.1507 recon=0.0828 rew=0.9695 kl=1.0985 ens=6.6696
+  update 430 total=2.0957 recon=0.0749 rew=0.9668 kl=1.0539 ens=6.6927
+  update 440 total=2.0375 recon=0.0532 rew=0.9620 kl=1.0223 ens=6.6324
+  update 450 total=2.1784 recon=0.0768 rew=0.9689 kl=1.1328 ens=6.6057
+  update 460 total=2.0968 recon=0.0641 rew=0.9633 kl=1.0694 ens=6.5275
+  update 470 total=2.1257 recon=0.0781 rew=0.9688 kl=1.0789 ens=6.4710
+  update 480 total=2.1066 recon=0.0697 rew=0.9657 kl=1.0711 ens=6.4625
+  update 490 total=2.2255 recon=0.0519 rew=0.9604 kl=1.2132 ens=6.4416
+  update 500 total=2.0640 recon=0.0607 rew=0.9638 kl=1.0394 ens=6.4234
+  update 510 total=2.1293 recon=0.0732 rew=0.9663 kl=1.0898 ens=6.4198
+  update 520 total=2.0124 recon=0.0570 rew=0.9627 kl=0.9927 ens=6.3703
+  update 530 total=2.0898 recon=0.0402 rew=0.9574 kl=1.0921 ens=6.3229
+  update 540 total=2.0102 recon=0.0667 rew=0.9651 kl=0.9784 ens=6.3061
+  update 550 total=2.1130 recon=0.0647 rew=0.9642 kl=1.0841 ens=6.3149
+  update 560 total=2.2484 recon=0.0584 rew=0.9630 kl=1.2270 ens=6.2719
+  update 570 total=2.0298 recon=0.0458 rew=0.9586 kl=1.0254 ens=6.2942
+  update 580 total=2.0939 recon=0.0614 rew=0.9634 kl=1.0691 ens=6.2673
+  update 590 total=2.1240 recon=0.0816 rew=0.9704 kl=1.0721 ens=6.2657
+  update 600 total=2.1715 recon=0.0728 rew=0.9673 kl=1.1315 ens=6.2222
+  update 610 total=2.1374 recon=0.0899 rew=0.9720 kl=1.0755 ens=6.2786
+  update 620 total=2.0401 recon=0.0714 rew=0.9665 kl=1.0022 ens=6.2964
+  update 630 total=2.1603 recon=0.0501 rew=0.9600 kl=1.1503 ens=6.2717
+  update 640 total=2.0291 recon=0.0469 rew=0.9599 kl=1.0223 ens=6.2838
+  update 650 total=2.0207 recon=0.0615 rew=0.9636 kl=0.9956 ens=6.3213
+  update 660 total=1.9391 recon=0.0390 rew=0.9578 kl=0.9423 ens=6.2832
+  update 670 total=2.1362 recon=0.0741 rew=0.9675 kl=1.0946 ens=6.2591
+  update 680 total=2.1244 recon=0.0498 rew=0.9600 kl=1.1147 ens=6.3023
+  update 690 total=2.0194 recon=0.0654 rew=0.9655 kl=0.9884 ens=6.3061
+  update 700 total=2.0003 recon=0.0309 rew=0.9540 kl=1.0154 ens=6.4430
+  update 710 total=2.0604 recon=0.0480 rew=0.9606 kl=1.0518 ens=6.5497
+  update 720 total=1.9438 recon=0.0614 rew=0.9632 kl=0.9192 ens=6.5851
+  update 730 total=2.1754 recon=0.0544 rew=0.9615 kl=1.1595 ens=6.5122
+  update 740 total=2.1378 recon=0.0780 rew=0.9688 kl=1.0911 ens=6.4383
+  update 750 total=1.9981 recon=0.0597 rew=0.9628 kl=0.9756 ens=6.4301
+  update 760 total=1.9953 recon=0.0286 rew=0.9550 kl=1.0117 ens=6.3832
+  update 770 total=2.1185 recon=0.0457 rew=0.9582 kl=1.1146 ens=6.3665
+  update 780 total=1.9694 recon=0.0436 rew=0.9592 kl=0.9666 ens=6.3140
+  update 790 total=2.2163 recon=0.0737 rew=0.9670 kl=1.1756 ens=6.2855
+  update 800 total=2.0421 recon=0.0473 rew=0.9604 kl=1.0343 ens=6.2896
+  mean return: 57.794
+  累計の更新: 800 回
+
+== seed 0（学習 27.7s、z の一様エントロピー 16.64）
+        count          mu      oracle    bald_cat bald_cat_mc         p2e        prag   z_entropy    member_H
+            0           0      0.8047      0.0165    -0.01811   0.0002487      0.6582        4.36       6.311
+            5         0.3     0.08718      0.1063      0.1293    0.001524      0.2992       4.366       6.172
+           20         0.6      0.0241     0.04181     0.06968    0.000628      0.5568         5.6       6.298
+           75           1    0.006601     0.02541    -0.03471   0.0003783       1.123       5.056       6.188
+          300         0.5    0.001663     0.01407      0.0015   0.0002124      0.5215        5.14       6.294
+  回数との順位相関（−1 が理想）: bald_cat -0.40, bald_cat_mc -0.20, p2e -0.40
+  腕の間の幅: bald_cat 0.09226, bald_cat_mc 0.164, p2e 0.001312, oracle 0.803, prag 0.824
+周回 1/1: スクリプトで 4 エピソード集めます...
+  update 001 total=2.0337 recon=0.8567 rew=1.0661 kl=0.1109 ens=16.6805
+  update 010 total=1.8328 recon=0.7192 rew=1.0035 kl=0.1101 ens=16.6122
+  update 020 total=1.7891 recon=0.5967 rew=1.0416 kl=0.1508 ens=16.5309
+  update 030 total=1.6516 recon=0.2687 rew=1.0096 kl=0.3733 ens=16.2998
+  update 040 total=2.1972 recon=0.1127 rew=0.9581 kl=1.1264 ens=15.7494
+  update 050 total=2.2483 recon=0.0275 rew=0.9572 kl=1.2636 ens=14.6760
+  update 060 total=1.8360 recon=0.0550 rew=0.9578 kl=0.8232 ens=13.6830
+  update 070 total=1.9603 recon=0.0674 rew=0.9640 kl=0.9289 ens=12.3595
+  update 080 total=1.7711 recon=0.0331 rew=0.9561 kl=0.7819 ens=11.1603
+  update 090 total=1.9019 recon=0.0257 rew=0.9544 kl=0.9217 ens=9.8175
+  update 100 total=1.9338 recon=0.0292 rew=0.9552 kl=0.9495 ens=8.9710
+  update 110 total=2.0011 recon=0.0448 rew=0.9595 kl=0.9968 ens=8.5468
+  update 120 total=1.9778 recon=0.0279 rew=0.9551 kl=0.9948 ens=8.0738
+  update 130 total=1.8774 recon=0.0136 rew=0.9511 kl=0.9127 ens=7.8549
+  update 140 total=1.8797 recon=0.0135 rew=0.9521 kl=0.9140 ens=7.6372
+  update 150 total=1.7888 recon=0.0116 rew=0.9508 kl=0.8264 ens=7.5749
+  update 160 total=1.8620 recon=0.0130 rew=0.9525 kl=0.8964 ens=7.3472
+  update 170 total=1.9129 recon=0.0166 rew=0.9529 kl=0.9434 ens=7.3835
+  update 180 total=1.7925 recon=-0.0067 rew=0.9459 kl=0.8532 ens=7.4108
+  update 190 total=1.8341 recon=-0.0080 rew=0.9469 kl=0.8952 ens=7.2205
+  update 200 total=1.8334 recon=-0.0048 rew=0.9474 kl=0.8908 ens=6.9781
+  update 210 total=2.0895 recon=0.0421 rew=0.9573 kl=1.0900 ens=6.9536
+  update 220 total=1.8456 recon=0.0420 rew=0.9576 kl=0.8459 ens=6.7558
+  update 230 total=1.8633 recon=0.0304 rew=0.9550 kl=0.8780 ens=6.7636
+  update 240 total=2.0305 recon=0.0379 rew=0.9557 kl=1.0369 ens=6.5998
+  update 250 total=1.8014 recon=-0.0053 rew=0.9470 kl=0.8597 ens=6.5608
+  update 260 total=1.8464 recon=0.0182 rew=0.9530 kl=0.8751 ens=6.4567
+  update 270 total=2.1146 recon=0.0642 rew=0.9669 kl=1.0834 ens=6.3892
+  update 280 total=1.9401 recon=0.0501 rew=0.9621 kl=0.9279 ens=6.3662
+  update 290 total=1.9167 recon=0.0405 rew=0.9606 kl=0.9157 ens=6.2432
+  update 300 total=2.1157 recon=0.0461 rew=0.9597 kl=1.1099 ens=6.3861
+  update 310 total=1.9021 recon=0.0413 rew=0.9582 kl=0.9026 ens=6.3573
+  update 320 total=1.9047 recon=0.0118 rew=0.9502 kl=0.9426 ens=6.3150
+  update 330 total=1.8998 recon=0.0266 rew=0.9539 kl=0.9194 ens=6.2702
+  update 340 total=2.0073 recon=0.0186 rew=0.9525 kl=1.0362 ens=6.2236
+  update 350 total=1.7581 recon=0.0307 rew=0.9568 kl=0.7706 ens=6.1946
+  update 360 total=1.8055 recon=0.0225 rew=0.9533 kl=0.8297 ens=6.1032
+  update 370 total=1.9688 recon=0.0166 rew=0.9522 kl=0.9999 ens=6.1702
+  update 380 total=1.9191 recon=0.0222 rew=0.9531 kl=0.9437 ens=6.2626
+  update 390 total=2.0979 recon=0.0569 rew=0.9626 kl=1.0784 ens=6.1815
+  update 400 total=2.0249 recon=0.0483 rew=0.9603 kl=1.0163 ens=6.1201
+  update 410 total=1.9648 recon=0.0192 rew=0.9521 kl=0.9935 ens=6.1593
+  update 420 total=2.1666 recon=0.0567 rew=0.9629 kl=1.1470 ens=6.1041
+  update 430 total=2.0104 recon=0.0480 rew=0.9609 kl=1.0015 ens=6.1304
+  update 440 total=2.0339 recon=0.0377 rew=0.9579 kl=1.0384 ens=6.0964
+  update 450 total=1.9749 recon=0.0292 rew=0.9559 kl=0.9898 ens=6.1133
+  update 460 total=1.9106 recon=0.0125 rew=0.9511 kl=0.9471 ens=6.1779
+  update 470 total=1.9229 recon=0.0140 rew=0.9509 kl=0.9581 ens=6.0840
+  update 480 total=1.9853 recon=0.0381 rew=0.9584 kl=0.9888 ens=6.1068
+  update 490 total=2.0338 recon=0.0166 rew=0.9505 kl=1.0668 ens=6.1056
+  update 500 total=2.0634 recon=0.0463 rew=0.9610 kl=1.0561 ens=6.0786
+  update 510 total=1.9718 recon=0.0313 rew=0.9567 kl=0.9839 ens=6.0573
+  update 520 total=1.8903 recon=0.0333 rew=0.9571 kl=0.8998 ens=6.0267
+  update 530 total=1.9667 recon=0.0135 rew=0.9514 kl=1.0018 ens=6.0911
+  update 540 total=2.0719 recon=0.0175 rew=0.9518 kl=1.1027 ens=6.0857
+  update 550 total=2.1008 recon=0.0360 rew=0.9571 kl=1.1077 ens=6.0941
+  update 560 total=1.8615 recon=0.0061 rew=0.9491 kl=0.9062 ens=6.0637
+  update 570 total=1.8982 recon=0.0062 rew=0.9498 kl=0.9422 ens=6.0560
+  update 580 total=1.8518 recon=0.0127 rew=0.9508 kl=0.8883 ens=6.0718
+  update 590 total=1.9779 recon=0.0139 rew=0.9519 kl=1.0121 ens=6.0265
+  update 600 total=2.0095 recon=0.0217 rew=0.9540 kl=1.0339 ens=6.0345
+  update 610 total=1.8628 recon=0.0282 rew=0.9548 kl=0.8797 ens=6.0757
+  update 620 total=1.8338 recon=0.0149 rew=0.9516 kl=0.8672 ens=6.0583
+  update 630 total=2.0066 recon=0.0391 rew=0.9577 kl=1.0099 ens=6.1255
+  update 640 total=2.0683 recon=0.0102 rew=0.9509 kl=1.1072 ens=6.1414
+  update 650 total=1.9885 recon=0.0225 rew=0.9544 kl=1.0115 ens=6.0579
+  update 660 total=1.9760 recon=0.0361 rew=0.9571 kl=0.9828 ens=6.0442
+  update 670 total=1.8039 recon=0.0196 rew=0.9535 kl=0.8307 ens=6.0422
+  update 680 total=1.9750 recon=0.0128 rew=0.9517 kl=1.0106 ens=6.0556
+  update 690 total=1.9559 recon=0.0252 rew=0.9548 kl=0.9760 ens=6.0568
+  update 700 total=1.9431 recon=0.0154 rew=0.9526 kl=0.9750 ens=6.0517
+  update 710 total=2.0201 recon=0.0345 rew=0.9563 kl=1.0292 ens=6.0294
+  update 720 total=1.9438 recon=0.0192 rew=0.9536 kl=0.9710 ens=5.9965
+  update 730 total=2.2120 recon=0.0208 rew=0.9544 kl=1.2368 ens=6.0622
+  update 740 total=2.0736 recon=0.0407 rew=0.9581 kl=1.0749 ens=6.0437
+  update 750 total=1.9775 recon=0.0063 rew=0.9489 kl=1.0223 ens=6.0862
+  update 760 total=2.1539 recon=0.0131 rew=0.9510 kl=1.1897 ens=6.1043
+  update 770 total=1.9932 recon=0.0289 rew=0.9555 kl=1.0089 ens=5.9622
+  update 780 total=1.8443 recon=0.0029 rew=0.9477 kl=0.8937 ens=6.0541
+  update 790 total=1.9011 recon=0.0004 rew=0.9484 kl=0.9523 ens=6.0577
+  update 800 total=1.9609 recon=0.0202 rew=0.9532 kl=0.9875 ens=6.0039
+  mean return: 11.021
+  累計の更新: 800 回
+
+== seed 1（学習 18.1s、z の一様エントロピー 16.64）
+        count          mu      oracle    bald_cat bald_cat_mc         p2e        prag   z_entropy    member_H
+            0         0.3      0.8047     0.01283     0.01088   0.0001945      0.1886       5.622       6.103
+            5         0.6     0.08718      0.1522      0.1537    0.002273      0.5633       4.422       5.975
+           20           1      0.0241     0.04869     0.02858   0.0007006      0.8105       3.513       5.888
+           75         0.5    0.006601     0.02773     0.03159   0.0004219      0.3519       4.421       6.057
+          300           0    0.001663     0.01011    -0.01033   0.0001528     -0.1132       5.611       6.023
+  回数との順位相関（−1 が理想）: bald_cat -0.40, bald_cat_mc -0.30, p2e -0.40
+  腕の間の幅: bald_cat 0.1421, bald_cat_mc 0.164, p2e 0.002121, oracle 0.803, prag 0.924
+周回 1/1: スクリプトで 4 エピソード集めます...
+  update 001 total=2.1184 recon=0.9125 rew=1.0959 kl=0.1100 ens=16.6829
+  update 010 total=2.0066 recon=0.8294 rew=1.0562 kl=0.1210 ens=16.5685
+  update 020 total=1.9654 recon=0.7547 rew=1.0610 kl=0.1498 ens=16.6024
+  update 030 total=1.9542 recon=0.5853 rew=1.0327 kl=0.3362 ens=16.5126
+  update 040 total=2.0496 recon=0.2351 rew=0.9973 kl=0.8172 ens=16.2373
+  update 050 total=2.5235 recon=0.0406 rew=0.9547 kl=1.5282 ens=15.3192
+  update 060 total=2.0721 recon=0.0379 rew=0.9575 kl=1.0768 ens=14.4974
+  update 070 total=1.7702 recon=0.0841 rew=0.9668 kl=0.7193 ens=13.6121
+  update 080 total=1.9878 recon=0.0768 rew=0.9635 kl=0.9475 ens=12.2702
+  update 090 total=2.0160 recon=0.0235 rew=0.9525 kl=1.0401 ens=11.1341
+  update 100 total=2.0005 recon=0.0426 rew=0.9581 kl=0.9998 ens=10.3938
+  update 110 total=2.0673 recon=0.0261 rew=0.9519 kl=1.0893 ens=9.7909
+  update 120 total=1.8985 recon=0.0229 rew=0.9523 kl=0.9233 ens=9.3808
+  update 130 total=2.0361 recon=0.0160 rew=0.9507 kl=1.0694 ens=8.8677
+  update 140 total=1.9871 recon=0.0392 rew=0.9580 kl=0.9899 ens=8.4893
+  update 150 total=1.8989 recon=0.0454 rew=0.9585 kl=0.8949 ens=8.1160
+  update 160 total=1.8905 recon=0.0187 rew=0.9521 kl=0.9197 ens=7.8284
+  update 170 total=1.8529 recon=0.0163 rew=0.9522 kl=0.8844 ens=7.5060
+  update 180 total=1.9445 recon=0.0134 rew=0.9509 kl=0.9802 ens=7.4560
+  update 190 total=1.9960 recon=0.0507 rew=0.9610 kl=0.9843 ens=7.1239
+  update 200 total=1.9809 recon=0.0442 rew=0.9589 kl=0.9777 ens=7.0906
+  update 210 total=1.8850 recon=0.0428 rew=0.9584 kl=0.8839 ens=7.0365
+  update 220 total=1.9507 recon=0.0480 rew=0.9595 kl=0.9432 ens=6.8430
+  update 230 total=2.0379 recon=0.0646 rew=0.9647 kl=1.0086 ens=6.7429
+  update 240 total=1.9608 recon=0.0433 rew=0.9595 kl=0.9580 ens=6.6507
+  update 250 total=2.0943 recon=0.0332 rew=0.9557 kl=1.1054 ens=6.6003
+  update 260 total=2.0254 recon=0.0206 rew=0.9528 kl=1.0520 ens=6.4917
+  update 270 total=2.0432 recon=0.0367 rew=0.9571 kl=1.0494 ens=6.4958
+  update 280 total=1.9302 recon=0.0242 rew=0.9529 kl=0.9530 ens=6.4643
+  update 290 total=2.0709 recon=0.0261 rew=0.9544 kl=1.0903 ens=6.3572
+  update 300 total=1.9788 recon=0.0207 rew=0.9526 kl=1.0054 ens=6.4452
+  update 310 total=2.0535 recon=0.0403 rew=0.9580 kl=1.0552 ens=6.3726
+  update 320 total=2.0935 recon=0.0771 rew=0.9678 kl=1.0486 ens=6.2675
+  update 330 total=1.9941 recon=0.0041 rew=0.9477 kl=1.0423 ens=6.3061
+  update 340 total=2.0616 recon=0.0246 rew=0.9542 kl=1.0828 ens=6.2493
+  update 350 total=2.0372 recon=0.0337 rew=0.9560 kl=1.0475 ens=6.2658
+  update 360 total=1.9920 recon=0.0269 rew=0.9546 kl=1.0106 ens=6.2451
+  update 370 total=2.1368 recon=0.0494 rew=0.9606 kl=1.1268 ens=6.1850
+  update 380 total=1.9980 recon=0.0279 rew=0.9551 kl=1.0150 ens=6.2018
+  update 390 total=2.0044 recon=0.0321 rew=0.9560 kl=1.0162 ens=6.1973
+  update 400 total=2.0548 recon=0.0302 rew=0.9553 kl=1.0693 ens=6.1993
+  update 410 total=2.2950 recon=0.0745 rew=0.9671 kl=1.2533 ens=6.3562
+  update 420 total=2.1709 recon=0.0548 rew=0.9624 kl=1.1537 ens=6.2712
+  update 430 total=2.1376 recon=0.0584 rew=0.9621 kl=1.1171 ens=6.1959
+  update 440 total=2.0351 recon=0.0587 rew=0.9631 kl=1.0134 ens=6.2079
+  update 450 total=2.0892 recon=0.0285 rew=0.9538 kl=1.1070 ens=6.2047
+  update 460 total=2.0114 recon=0.0436 rew=0.9592 kl=1.0087 ens=6.2117
+  update 470 total=2.0816 recon=0.0524 rew=0.9604 kl=1.0687 ens=6.1787
+  update 480 total=2.0676 recon=0.0530 rew=0.9616 kl=1.0530 ens=6.1775
+  update 490 total=2.0542 recon=0.0612 rew=0.9632 kl=1.0297 ens=6.1629
+  update 500 total=2.1114 recon=0.0526 rew=0.9608 kl=1.0979 ens=6.1527
+  update 510 total=2.1413 recon=0.0486 rew=0.9600 kl=1.1327 ens=6.1566
+  update 520 total=2.1255 recon=0.0576 rew=0.9631 kl=1.1049 ens=6.1025
+  update 530 total=2.0164 recon=0.0394 rew=0.9576 kl=1.0194 ens=6.1633
+  update 540 total=2.1553 recon=0.0750 rew=0.9675 kl=1.1127 ens=6.0936
+  update 550 total=2.1709 recon=0.0549 rew=0.9610 kl=1.1550 ens=6.1378
+  update 560 total=2.1305 recon=0.0252 rew=0.9540 kl=1.1514 ens=6.0973
+  update 570 total=2.0850 recon=0.0547 rew=0.9614 kl=1.0688 ens=6.1099
+  update 580 total=1.8567 recon=0.0130 rew=0.9505 kl=0.8932 ens=6.1084
+  update 590 total=2.0568 recon=0.0375 rew=0.9570 kl=1.0623 ens=6.0952
+  update 600 total=2.2503 recon=0.0557 rew=0.9621 kl=1.2326 ens=6.1362
+  update 610 total=2.1400 recon=0.0575 rew=0.9627 kl=1.1198 ens=6.1040
+  update 620 total=2.1974 recon=0.0447 rew=0.9592 kl=1.1935 ens=6.1202
+  update 630 total=2.1153 recon=0.0681 rew=0.9657 kl=1.0815 ens=6.1305
+  update 640 total=2.1446 recon=0.0382 rew=0.9568 kl=1.1496 ens=6.0931
+  update 650 total=2.1916 recon=0.0496 rew=0.9611 kl=1.1809 ens=6.1134
+  update 660 total=2.0416 recon=0.0470 rew=0.9599 kl=1.0346 ens=6.0869
+  update 670 total=1.9634 recon=0.0252 rew=0.9541 kl=0.9841 ens=6.1103
+  update 680 total=2.0723 recon=0.0235 rew=0.9524 kl=1.0964 ens=6.0690
+  update 690 total=1.9707 recon=0.0210 rew=0.9529 kl=0.9968 ens=6.0757
+  update 700 total=2.2001 recon=0.0476 rew=0.9599 kl=1.1926 ens=6.0961
+  update 710 total=2.1170 recon=0.0228 rew=0.9532 kl=1.1410 ens=6.0581
+  update 720 total=2.0732 recon=0.0208 rew=0.9531 kl=1.0993 ens=6.0766
+  update 730 total=2.1200 recon=0.0458 rew=0.9579 kl=1.1164 ens=6.0861
+  update 740 total=2.1069 recon=0.0379 rew=0.9575 kl=1.1114 ens=6.0937
+  update 750 total=2.2128 recon=0.0357 rew=0.9567 kl=1.2204 ens=6.1372
+  update 760 total=1.9735 recon=0.0202 rew=0.9528 kl=1.0005 ens=6.0583
+  update 770 total=2.1560 recon=0.0296 rew=0.9550 kl=1.1714 ens=6.1037
+  update 780 total=2.0704 recon=0.0492 rew=0.9604 kl=1.0608 ens=6.0822
+  update 790 total=2.1613 recon=0.0530 rew=0.9622 kl=1.1461 ens=6.0587
+  update 800 total=2.1787 recon=0.0642 rew=0.9655 kl=1.1490 ens=6.0785
+  mean return: 24.918
+  累計の更新: 800 回
+
+== seed 2（学習 19.3s、z の一様エントロピー 16.64）
+        count          mu      oracle    bald_cat bald_cat_mc         p2e        prag   z_entropy    member_H
+            0         0.6      0.8047     0.01554     0.02071   0.0002379      0.3149       5.567       6.136
+            5           1     0.08718      0.1801      0.1629    0.002444       1.018       5.162       5.599
+           20         0.5      0.0241    0.005855     0.02839   8.723e-05      0.4856       4.882       6.075
+           75           0    0.006601     0.01905     0.04253   0.0002885     0.01011       4.821       6.121
+          300         0.3    0.001663    0.003662    -0.01973   5.603e-05       0.499       6.056       6.101
+  回数との順位相関（−1 が理想）: bald_cat -0.50, bald_cat_mc -0.30, p2e -0.50
+  腕の間の幅: bald_cat 0.1765, bald_cat_mc 0.1827, p2e 0.002388, oracle 0.803, prag 1.01
+  要約（seed 平均）: bald_cat 未試行 0.01496 / 最多 0.009281 = 1.61 倍, ρ -0.43; bald_cat_mc 未試行 0.004496 / 最多 -0.00952 = 4.5e+09 倍, ρ -0.27; p2e 未試行 0.000227 / 最多 0.0001404 = 1.62 倍, ρ -0.43; oracle 未試行 0.8047 / 最多 0.001663 = 484 倍
+
+######## ensemble.bootstrap_keep=0.5 ensemble.prior_scale=3
+周回 1/1: スクリプトで 4 エピソード集めます...
+  update 001 total=2.3639 recon=1.0068 rew=1.2471 kl=0.1100 ens=17.0600
+  update 010 total=2.0672 recon=0.8639 rew=1.0693 kl=0.1340 ens=16.8484
+  update 020 total=2.0077 recon=0.8220 rew=1.0676 kl=0.1181 ens=16.7826
+  update 030 total=2.0075 recon=0.7538 rew=1.0605 kl=0.1932 ens=16.6589
+  update 040 total=2.0536 recon=0.6080 rew=1.0447 kl=0.4009 ens=16.4620
+  update 050 total=2.2545 recon=0.3773 rew=1.0104 kl=0.8669 ens=15.9160
+  update 060 total=2.4648 recon=0.1161 rew=0.9625 kl=1.3863 ens=14.8751
+  update 070 total=2.0790 recon=0.0659 rew=0.9639 kl=1.0492 ens=13.8174
+  update 080 total=1.9383 recon=0.0849 rew=0.9650 kl=0.8884 ens=12.8675
+  update 090 total=2.1127 recon=0.1024 rew=0.9741 kl=1.0361 ens=11.6072
+  update 100 total=2.1043 recon=0.0511 rew=0.9598 kl=1.0934 ens=10.6349
+  update 110 total=2.1648 recon=0.0353 rew=0.9558 kl=1.1737 ens=9.9867
+  update 120 total=2.1169 recon=0.0324 rew=0.9547 kl=1.1298 ens=9.8083
+  update 130 total=2.1660 recon=0.0473 rew=0.9594 kl=1.1593 ens=9.4220
+  update 140 total=1.9496 recon=0.0242 rew=0.9533 kl=0.9721 ens=9.0985
+  update 150 total=1.9737 recon=0.0410 rew=0.9591 kl=0.9736 ens=8.7141
+  update 160 total=2.0366 recon=0.0340 rew=0.9555 kl=1.0472 ens=8.5327
+  update 170 total=2.0527 recon=0.0267 rew=0.9545 kl=1.0714 ens=8.1043
+  update 180 total=2.0158 recon=0.0278 rew=0.9553 kl=1.0326 ens=7.9908
+  update 190 total=2.1065 recon=0.0234 rew=0.9538 kl=1.1293 ens=7.7307
+  update 200 total=1.9827 recon=0.0174 rew=0.9527 kl=1.0126 ens=7.6258
+  update 210 total=2.0551 recon=0.0497 rew=0.9603 kl=1.0451 ens=7.6279
+  update 220 total=2.0897 recon=0.0509 rew=0.9603 kl=1.0785 ens=7.3799
+  update 230 total=2.0126 recon=0.0475 rew=0.9602 kl=1.0049 ens=7.1135
+  update 240 total=2.0309 recon=0.0467 rew=0.9597 kl=1.0245 ens=7.0706
+  update 250 total=2.1820 recon=0.0336 rew=0.9557 kl=1.1927 ens=6.9096
+  update 260 total=2.1925 recon=0.0349 rew=0.9572 kl=1.2004 ens=6.9301
+  update 270 total=2.1031 recon=0.0451 rew=0.9600 kl=1.0981 ens=6.9541
+  update 280 total=2.0945 recon=0.0553 rew=0.9629 kl=1.0763 ens=6.7198
+  update 290 total=2.0472 recon=0.0393 rew=0.9586 kl=1.0493 ens=6.7815
+  update 300 total=2.0417 recon=0.0231 rew=0.9523 kl=1.0662 ens=6.7222
+  update 310 total=2.1818 recon=0.0629 rew=0.9647 kl=1.1542 ens=6.7027
+  update 320 total=2.0060 recon=0.0564 rew=0.9622 kl=0.9874 ens=6.8089
+  update 330 total=2.0438 recon=0.0332 rew=0.9560 kl=1.0546 ens=6.7111
+  update 340 total=2.0439 recon=0.0261 rew=0.9546 kl=1.0632 ens=6.7337
+  update 350 total=2.1022 recon=0.0360 rew=0.9577 kl=1.1085 ens=6.6520
+  update 360 total=2.0965 recon=0.0346 rew=0.9568 kl=1.1050 ens=6.6462
+  update 370 total=2.0588 recon=0.0373 rew=0.9569 kl=1.0646 ens=6.7230
+  update 380 total=2.0864 recon=0.0287 rew=0.9553 kl=1.1023 ens=6.7124
+  update 390 total=2.1079 recon=0.0553 rew=0.9617 kl=1.0909 ens=6.6646
+  update 400 total=2.1302 recon=0.0264 rew=0.9540 kl=1.1498 ens=6.6621
+  update 410 total=2.2036 recon=0.0579 rew=0.9621 kl=1.1836 ens=6.7247
+  update 420 total=2.1507 recon=0.0828 rew=0.9695 kl=1.0985 ens=6.6674
+  update 430 total=2.0957 recon=0.0749 rew=0.9668 kl=1.0539 ens=6.6974
+  update 440 total=2.0375 recon=0.0532 rew=0.9620 kl=1.0223 ens=6.6334
+  update 450 total=2.1784 recon=0.0768 rew=0.9689 kl=1.1328 ens=6.6076
+  update 460 total=2.0968 recon=0.0641 rew=0.9633 kl=1.0694 ens=6.5305
+  update 470 total=2.1257 recon=0.0781 rew=0.9688 kl=1.0789 ens=6.4770
+  update 480 total=2.1066 recon=0.0697 rew=0.9657 kl=1.0711 ens=6.4652
+  update 490 total=2.2255 recon=0.0519 rew=0.9604 kl=1.2132 ens=6.4414
+  update 500 total=2.0640 recon=0.0607 rew=0.9638 kl=1.0394 ens=6.4295
+  update 510 total=2.1293 recon=0.0732 rew=0.9663 kl=1.0898 ens=6.4249
+  update 520 total=2.0124 recon=0.0570 rew=0.9627 kl=0.9927 ens=6.3752
+  update 530 total=2.0898 recon=0.0402 rew=0.9574 kl=1.0921 ens=6.3238
+  update 540 total=2.0102 recon=0.0667 rew=0.9651 kl=0.9784 ens=6.3082
+  update 550 total=2.1130 recon=0.0647 rew=0.9642 kl=1.0841 ens=6.3135
+  update 560 total=2.2484 recon=0.0584 rew=0.9630 kl=1.2270 ens=6.2723
+  update 570 total=2.0298 recon=0.0458 rew=0.9586 kl=1.0254 ens=6.2956
+  update 580 total=2.0939 recon=0.0614 rew=0.9634 kl=1.0691 ens=6.2704
+  update 590 total=2.1240 recon=0.0816 rew=0.9704 kl=1.0721 ens=6.2675
+  update 600 total=2.1715 recon=0.0728 rew=0.9673 kl=1.1315 ens=6.2235
+  update 610 total=2.1374 recon=0.0899 rew=0.9720 kl=1.0755 ens=6.2816
+  update 620 total=2.0401 recon=0.0714 rew=0.9665 kl=1.0022 ens=6.2957
+  update 630 total=2.1603 recon=0.0501 rew=0.9600 kl=1.1503 ens=6.2763
+  update 640 total=2.0291 recon=0.0469 rew=0.9599 kl=1.0223 ens=6.2820
+  update 650 total=2.0207 recon=0.0615 rew=0.9636 kl=0.9956 ens=6.3241
+  update 660 total=1.9391 recon=0.0390 rew=0.9578 kl=0.9423 ens=6.2853
+  update 670 total=2.1362 recon=0.0741 rew=0.9675 kl=1.0946 ens=6.2594
+  update 680 total=2.1244 recon=0.0498 rew=0.9600 kl=1.1147 ens=6.3053
+  update 690 total=2.0194 recon=0.0654 rew=0.9655 kl=0.9884 ens=6.3065
+  update 700 total=2.0003 recon=0.0309 rew=0.9540 kl=1.0154 ens=6.4452
+  update 710 total=2.0604 recon=0.0480 rew=0.9606 kl=1.0518 ens=6.5480
+  update 720 total=1.9438 recon=0.0614 rew=0.9632 kl=0.9192 ens=6.5898
+  update 730 total=2.1754 recon=0.0544 rew=0.9615 kl=1.1595 ens=6.5158
+  update 740 total=2.1378 recon=0.0780 rew=0.9688 kl=1.0911 ens=6.4391
+  update 750 total=1.9981 recon=0.0597 rew=0.9628 kl=0.9756 ens=6.4309
+  update 760 total=1.9953 recon=0.0286 rew=0.9550 kl=1.0117 ens=6.3869
+  update 770 total=2.1185 recon=0.0457 rew=0.9582 kl=1.1146 ens=6.3746
+  update 780 total=1.9694 recon=0.0436 rew=0.9592 kl=0.9666 ens=6.3142
+  update 790 total=2.2163 recon=0.0737 rew=0.9670 kl=1.1756 ens=6.2857
+  update 800 total=2.0421 recon=0.0473 rew=0.9604 kl=1.0343 ens=6.2896
+  mean return: 57.794
+  累計の更新: 800 回
+
+== seed 0（学習 19.2s、z の一様エントロピー 16.64）
+        count          mu      oracle    bald_cat bald_cat_mc         p2e        prag   z_entropy    member_H
+            0           0      0.8047     0.04433     0.05765   0.0006663      0.6582        4.36       6.284
+            5         0.3     0.08718      0.1086      0.1262    0.001561      0.2992       4.366       6.152
+           20         0.6      0.0241     0.04227     0.02983   0.0006324      0.5568         5.6       6.289
+           75           1    0.006601     0.02288    -0.03802   0.0003392       1.123       5.056       6.183
+          300         0.5    0.001663     0.01302    -0.02302   0.0001941      0.5215        5.14       6.292
+  回数との順位相関（−1 が理想）: bald_cat -0.90, bald_cat_mc -0.80, p2e -0.90
+  腕の間の幅: bald_cat 0.0956, bald_cat_mc 0.1643, p2e 0.001367, oracle 0.803, prag 0.824
+周回 1/1: スクリプトで 4 エピソード集めます...
+  update 001 total=2.0337 recon=0.8567 rew=1.0661 kl=0.1109 ens=17.0540
+  update 010 total=1.8328 recon=0.7192 rew=1.0035 kl=0.1101 ens=16.8691
+  update 020 total=1.7891 recon=0.5967 rew=1.0416 kl=0.1508 ens=16.7455
+  update 030 total=1.6516 recon=0.2687 rew=1.0096 kl=0.3733 ens=16.4698
+  update 040 total=2.1972 recon=0.1127 rew=0.9581 kl=1.1264 ens=15.9227
+  update 050 total=2.2483 recon=0.0275 rew=0.9572 kl=1.2636 ens=14.8100
+  update 060 total=1.8360 recon=0.0550 rew=0.9578 kl=0.8232 ens=13.7971
+  update 070 total=1.9603 recon=0.0674 rew=0.9640 kl=0.9289 ens=12.4625
+  update 080 total=1.7711 recon=0.0331 rew=0.9561 kl=0.7819 ens=11.2216
+  update 090 total=1.9019 recon=0.0257 rew=0.9544 kl=0.9217 ens=9.8746
+  update 100 total=1.9338 recon=0.0292 rew=0.9552 kl=0.9495 ens=9.0159
+  update 110 total=2.0011 recon=0.0448 rew=0.9595 kl=0.9968 ens=8.5641
+  update 120 total=1.9778 recon=0.0279 rew=0.9551 kl=0.9948 ens=8.0896
+  update 130 total=1.8774 recon=0.0136 rew=0.9511 kl=0.9127 ens=7.8681
+  update 140 total=1.8797 recon=0.0135 rew=0.9521 kl=0.9140 ens=7.6500
+  update 150 total=1.7888 recon=0.0116 rew=0.9508 kl=0.8264 ens=7.5872
+  update 160 total=1.8620 recon=0.0130 rew=0.9525 kl=0.8964 ens=7.3600
+  update 170 total=1.9129 recon=0.0166 rew=0.9529 kl=0.9434 ens=7.3961
+  update 180 total=1.7925 recon=-0.0067 rew=0.9459 kl=0.8532 ens=7.4184
+  update 190 total=1.8341 recon=-0.0080 rew=0.9469 kl=0.8952 ens=7.2296
+  update 200 total=1.8334 recon=-0.0048 rew=0.9474 kl=0.8908 ens=6.9864
+  update 210 total=2.0895 recon=0.0421 rew=0.9573 kl=1.0900 ens=6.9546
+  update 220 total=1.8456 recon=0.0420 rew=0.9576 kl=0.8459 ens=6.7601
+  update 230 total=1.8633 recon=0.0304 rew=0.9550 kl=0.8780 ens=6.7670
+  update 240 total=2.0305 recon=0.0379 rew=0.9557 kl=1.0369 ens=6.5986
+  update 250 total=1.8014 recon=-0.0053 rew=0.9470 kl=0.8597 ens=6.5717
+  update 260 total=1.8464 recon=0.0182 rew=0.9530 kl=0.8751 ens=6.4607
+  update 270 total=2.1146 recon=0.0642 rew=0.9669 kl=1.0834 ens=6.3950
+  update 280 total=1.9401 recon=0.0501 rew=0.9621 kl=0.9279 ens=6.3685
+  update 290 total=1.9167 recon=0.0405 rew=0.9606 kl=0.9157 ens=6.2468
+  update 300 total=2.1157 recon=0.0461 rew=0.9597 kl=1.1099 ens=6.3882
+  update 310 total=1.9021 recon=0.0413 rew=0.9582 kl=0.9026 ens=6.3596
+  update 320 total=1.9047 recon=0.0118 rew=0.9502 kl=0.9426 ens=6.3190
+  update 330 total=1.8998 recon=0.0266 rew=0.9539 kl=0.9194 ens=6.2757
+  update 340 total=2.0073 recon=0.0186 rew=0.9525 kl=1.0362 ens=6.2273
+  update 350 total=1.7581 recon=0.0307 rew=0.9568 kl=0.7706 ens=6.1954
+  update 360 total=1.8055 recon=0.0225 rew=0.9533 kl=0.8297 ens=6.1046
+  update 370 total=1.9688 recon=0.0166 rew=0.9522 kl=0.9999 ens=6.1722
+  update 380 total=1.9191 recon=0.0222 rew=0.9531 kl=0.9437 ens=6.2648
+  update 390 total=2.0979 recon=0.0569 rew=0.9626 kl=1.0784 ens=6.1859
+  update 400 total=2.0249 recon=0.0483 rew=0.9603 kl=1.0163 ens=6.1214
+  update 410 total=1.9648 recon=0.0192 rew=0.9521 kl=0.9935 ens=6.1629
+  update 420 total=2.1666 recon=0.0567 rew=0.9629 kl=1.1470 ens=6.1126
+  update 430 total=2.0104 recon=0.0480 rew=0.9609 kl=1.0015 ens=6.1402
+  update 440 total=2.0339 recon=0.0377 rew=0.9579 kl=1.0384 ens=6.1037
+  update 450 total=1.9749 recon=0.0292 rew=0.9559 kl=0.9898 ens=6.1113
+  update 460 total=1.9106 recon=0.0125 rew=0.9511 kl=0.9471 ens=6.1793
+  update 470 total=1.9229 recon=0.0140 rew=0.9509 kl=0.9581 ens=6.0873
+  update 480 total=1.9853 recon=0.0381 rew=0.9584 kl=0.9888 ens=6.1100
+  update 490 total=2.0338 recon=0.0166 rew=0.9505 kl=1.0668 ens=6.1095
+  update 500 total=2.0634 recon=0.0463 rew=0.9610 kl=1.0561 ens=6.0820
+  update 510 total=1.9718 recon=0.0313 rew=0.9567 kl=0.9839 ens=6.0596
+  update 520 total=1.8903 recon=0.0333 rew=0.9571 kl=0.8998 ens=6.0315
+  update 530 total=1.9667 recon=0.0135 rew=0.9514 kl=1.0018 ens=6.0944
+  update 540 total=2.0719 recon=0.0175 rew=0.9518 kl=1.1027 ens=6.0910
+  update 550 total=2.1008 recon=0.0360 rew=0.9571 kl=1.1077 ens=6.0957
+  update 560 total=1.8615 recon=0.0061 rew=0.9491 kl=0.9062 ens=6.0671
+  update 570 total=1.8982 recon=0.0062 rew=0.9498 kl=0.9422 ens=6.0563
+  update 580 total=1.8518 recon=0.0127 rew=0.9508 kl=0.8883 ens=6.0759
+  update 590 total=1.9779 recon=0.0139 rew=0.9519 kl=1.0121 ens=6.0332
+  update 600 total=2.0095 recon=0.0217 rew=0.9540 kl=1.0339 ens=6.0384
+  update 610 total=1.8628 recon=0.0282 rew=0.9548 kl=0.8797 ens=6.0780
+  update 620 total=1.8338 recon=0.0149 rew=0.9516 kl=0.8672 ens=6.0645
+  update 630 total=2.0066 recon=0.0391 rew=0.9577 kl=1.0099 ens=6.1329
+  update 640 total=2.0683 recon=0.0102 rew=0.9509 kl=1.1072 ens=6.1429
+  update 650 total=1.9885 recon=0.0225 rew=0.9544 kl=1.0115 ens=6.0596
+  update 660 total=1.9760 recon=0.0361 rew=0.9571 kl=0.9828 ens=6.0431
+  update 670 total=1.8039 recon=0.0196 rew=0.9535 kl=0.8307 ens=6.0465
+  update 680 total=1.9750 recon=0.0128 rew=0.9517 kl=1.0106 ens=6.0596
+  update 690 total=1.9559 recon=0.0252 rew=0.9548 kl=0.9760 ens=6.0616
+  update 700 total=1.9431 recon=0.0154 rew=0.9526 kl=0.9750 ens=6.0548
+  update 710 total=2.0201 recon=0.0345 rew=0.9563 kl=1.0292 ens=6.0321
+  update 720 total=1.9438 recon=0.0192 rew=0.9536 kl=0.9710 ens=6.0019
+  update 730 total=2.2120 recon=0.0208 rew=0.9544 kl=1.2368 ens=6.0687
+  update 740 total=2.0736 recon=0.0407 rew=0.9581 kl=1.0749 ens=6.0485
+  update 750 total=1.9775 recon=0.0063 rew=0.9489 kl=1.0223 ens=6.0942
+  update 760 total=2.1539 recon=0.0131 rew=0.9510 kl=1.1897 ens=6.1122
+  update 770 total=1.9932 recon=0.0289 rew=0.9555 kl=1.0089 ens=5.9652
+  update 780 total=1.8443 recon=0.0029 rew=0.9477 kl=0.8937 ens=6.0593
+  update 790 total=1.9011 recon=0.0004 rew=0.9484 kl=0.9523 ens=6.0625
+  update 800 total=1.9609 recon=0.0202 rew=0.9532 kl=0.9875 ens=6.0059
+  mean return: 11.021
+  累計の更新: 800 回
+
+== seed 1（学習 16.3s、z の一様エントロピー 16.64）
+        count          mu      oracle    bald_cat bald_cat_mc         p2e        prag   z_entropy    member_H
+            0         0.3      0.8047     0.03181     0.05168   0.0004769      0.1886       5.622       6.086
+            5         0.6     0.08718      0.1459      0.1338    0.002177      0.5633       4.422       5.991
+           20           1      0.0241      0.0452   -0.008068   0.0006454      0.8105       3.513       5.889
+           75         0.5    0.006601     0.02919     0.03808   0.0004408      0.3519       4.421        6.06
+          300           0    0.001663     0.01274    -0.02167   0.0001905     -0.1132       5.611       6.027
+  回数との順位相関（−1 が理想）: bald_cat -0.70, bald_cat_mc -0.80, p2e -0.70
+  腕の間の幅: bald_cat 0.1332, bald_cat_mc 0.1555, p2e 0.001987, oracle 0.803, prag 0.924
+周回 1/1: スクリプトで 4 エピソード集めます...
+  update 001 total=2.1184 recon=0.9125 rew=1.0959 kl=0.1100 ens=17.0559
+  update 010 total=2.0066 recon=0.8294 rew=1.0562 kl=0.1210 ens=16.8387
+  update 020 total=1.9654 recon=0.7547 rew=1.0610 kl=0.1498 ens=16.8061
+  update 030 total=1.9542 recon=0.5853 rew=1.0327 kl=0.3362 ens=16.6881
+  update 040 total=2.0496 recon=0.2351 rew=0.9973 kl=0.8172 ens=16.3983
+  update 050 total=2.5235 recon=0.0406 rew=0.9547 kl=1.5282 ens=15.4513
+  update 060 total=2.0721 recon=0.0379 rew=0.9575 kl=1.0768 ens=14.6136
+  update 070 total=1.7702 recon=0.0841 rew=0.9668 kl=0.7193 ens=13.6812
+  update 080 total=1.9878 recon=0.0768 rew=0.9635 kl=0.9475 ens=12.3406
+  update 090 total=2.0160 recon=0.0235 rew=0.9525 kl=1.0401 ens=11.1824
+  update 100 total=2.0005 recon=0.0426 rew=0.9581 kl=0.9998 ens=10.4392
+  update 110 total=2.0673 recon=0.0261 rew=0.9519 kl=1.0893 ens=9.8168
+  update 120 total=1.8985 recon=0.0229 rew=0.9523 kl=0.9233 ens=9.4008
+  update 130 total=2.0361 recon=0.0160 rew=0.9507 kl=1.0694 ens=8.8839
+  update 140 total=1.9871 recon=0.0392 rew=0.9580 kl=0.9899 ens=8.5026
+  update 150 total=1.8989 recon=0.0454 rew=0.9585 kl=0.8949 ens=8.1297
+  update 160 total=1.8905 recon=0.0187 rew=0.9521 kl=0.9197 ens=7.8389
+  update 170 total=1.8529 recon=0.0163 rew=0.9522 kl=0.8844 ens=7.5121
+  update 180 total=1.9445 recon=0.0134 rew=0.9509 kl=0.9802 ens=7.4608
+  update 190 total=1.9960 recon=0.0507 rew=0.9610 kl=0.9843 ens=7.1288
+  update 200 total=1.9809 recon=0.0442 rew=0.9589 kl=0.9777 ens=7.0951
+  update 210 total=1.8850 recon=0.0428 rew=0.9584 kl=0.8839 ens=7.0374
+  update 220 total=1.9507 recon=0.0480 rew=0.9595 kl=0.9432 ens=6.8452
+  update 230 total=2.0379 recon=0.0646 rew=0.9647 kl=1.0086 ens=6.7467
+  update 240 total=1.9608 recon=0.0433 rew=0.9595 kl=0.9580 ens=6.6550
+  update 250 total=2.0943 recon=0.0332 rew=0.9557 kl=1.1054 ens=6.6036
+  update 260 total=2.0254 recon=0.0206 rew=0.9528 kl=1.0520 ens=6.4944
+  update 270 total=2.0432 recon=0.0367 rew=0.9571 kl=1.0494 ens=6.4992
+  update 280 total=1.9302 recon=0.0242 rew=0.9529 kl=0.9530 ens=6.4697
+  update 290 total=2.0709 recon=0.0261 rew=0.9544 kl=1.0903 ens=6.3615
+  update 300 total=1.9788 recon=0.0207 rew=0.9526 kl=1.0054 ens=6.4502
+  update 310 total=2.0535 recon=0.0403 rew=0.9580 kl=1.0552 ens=6.3760
+  update 320 total=2.0935 recon=0.0771 rew=0.9678 kl=1.0486 ens=6.2693
+  update 330 total=1.9941 recon=0.0041 rew=0.9477 kl=1.0423 ens=6.3077
+  update 340 total=2.0616 recon=0.0246 rew=0.9542 kl=1.0828 ens=6.2506
+  update 350 total=2.0372 recon=0.0337 rew=0.9560 kl=1.0475 ens=6.2677
+  update 360 total=1.9920 recon=0.0269 rew=0.9546 kl=1.0106 ens=6.2469
+  update 370 total=2.1368 recon=0.0494 rew=0.9606 kl=1.1268 ens=6.1876
+  update 380 total=1.9980 recon=0.0279 rew=0.9551 kl=1.0150 ens=6.2022
+  update 390 total=2.0044 recon=0.0321 rew=0.9560 kl=1.0162 ens=6.2011
+  update 400 total=2.0548 recon=0.0302 rew=0.9553 kl=1.0693 ens=6.2012
+  update 410 total=2.2950 recon=0.0745 rew=0.9671 kl=1.2533 ens=6.3578
+  update 420 total=2.1709 recon=0.0548 rew=0.9624 kl=1.1537 ens=6.2702
+  update 430 total=2.1376 recon=0.0584 rew=0.9621 kl=1.1171 ens=6.2000
+  update 440 total=2.0351 recon=0.0587 rew=0.9631 kl=1.0134 ens=6.2092
+  update 450 total=2.0892 recon=0.0285 rew=0.9538 kl=1.1070 ens=6.2059
+  update 460 total=2.0114 recon=0.0436 rew=0.9592 kl=1.0087 ens=6.2119
+  update 470 total=2.0816 recon=0.0524 rew=0.9604 kl=1.0687 ens=6.1845
+  update 480 total=2.0676 recon=0.0530 rew=0.9616 kl=1.0530 ens=6.1777
+  update 490 total=2.0542 recon=0.0612 rew=0.9632 kl=1.0297 ens=6.1641
+  update 500 total=2.1114 recon=0.0526 rew=0.9608 kl=1.0979 ens=6.1580
+  update 510 total=2.1413 recon=0.0486 rew=0.9600 kl=1.1327 ens=6.1584
+  update 520 total=2.1255 recon=0.0576 rew=0.9631 kl=1.1049 ens=6.1013
+  update 530 total=2.0164 recon=0.0394 rew=0.9576 kl=1.0194 ens=6.1615
+  update 540 total=2.1553 recon=0.0750 rew=0.9675 kl=1.1127 ens=6.0970
+  update 550 total=2.1709 recon=0.0549 rew=0.9610 kl=1.1550 ens=6.1363
+  update 560 total=2.1305 recon=0.0252 rew=0.9540 kl=1.1514 ens=6.1019
+  update 570 total=2.0850 recon=0.0547 rew=0.9614 kl=1.0688 ens=6.1134
+  update 580 total=1.8567 recon=0.0130 rew=0.9505 kl=0.8932 ens=6.1095
+  update 590 total=2.0568 recon=0.0375 rew=0.9570 kl=1.0623 ens=6.0919
+  update 600 total=2.2503 recon=0.0557 rew=0.9621 kl=1.2326 ens=6.1386
+  update 610 total=2.1400 recon=0.0575 rew=0.9627 kl=1.1198 ens=6.1050
+  update 620 total=2.1974 recon=0.0447 rew=0.9592 kl=1.1935 ens=6.1262
+  update 630 total=2.1153 recon=0.0681 rew=0.9657 kl=1.0815 ens=6.1329
+  update 640 total=2.1446 recon=0.0382 rew=0.9568 kl=1.1496 ens=6.0967
+  update 650 total=2.1916 recon=0.0496 rew=0.9611 kl=1.1809 ens=6.1179
+  update 660 total=2.0416 recon=0.0470 rew=0.9599 kl=1.0346 ens=6.0894
+  update 670 total=1.9634 recon=0.0252 rew=0.9541 kl=0.9841 ens=6.1153
+  update 680 total=2.0723 recon=0.0235 rew=0.9524 kl=1.0964 ens=6.0705
+  update 690 total=1.9707 recon=0.0210 rew=0.9529 kl=0.9968 ens=6.0762
+  update 700 total=2.2001 recon=0.0476 rew=0.9599 kl=1.1926 ens=6.1012
+  update 710 total=2.1170 recon=0.0228 rew=0.9532 kl=1.1410 ens=6.0599
+  update 720 total=2.0732 recon=0.0208 rew=0.9531 kl=1.0993 ens=6.0825
+  update 730 total=2.1200 recon=0.0458 rew=0.9579 kl=1.1164 ens=6.0865
+  update 740 total=2.1069 recon=0.0379 rew=0.9575 kl=1.1114 ens=6.1008
+  update 750 total=2.2128 recon=0.0357 rew=0.9567 kl=1.2204 ens=6.1397
+  update 760 total=1.9735 recon=0.0202 rew=0.9528 kl=1.0005 ens=6.0609
+  update 770 total=2.1560 recon=0.0296 rew=0.9550 kl=1.1714 ens=6.1045
+  update 780 total=2.0704 recon=0.0492 rew=0.9604 kl=1.0608 ens=6.0893
+  update 790 total=2.1613 recon=0.0530 rew=0.9622 kl=1.1461 ens=6.0608
+  update 800 total=2.1787 recon=0.0642 rew=0.9655 kl=1.1490 ens=6.0836
+  mean return: 24.918
+  累計の更新: 800 回
+
+== seed 2（学習 18.3s、z の一様エントロピー 16.64）
+        count          mu      oracle    bald_cat bald_cat_mc         p2e        prag   z_entropy    member_H
+            0         0.6      0.8047     0.02663     0.03537   0.0004033      0.3149       5.567       6.129
+            5           1     0.08718      0.1841      0.1632    0.002482       1.018       5.162       5.568
+           20         0.5      0.0241    0.006155      0.0211    8.98e-05      0.4856       4.882       6.087
+           75           0    0.006601     0.01603     0.06124   0.0002408     0.01011       4.821       6.111
+          300         0.3    0.001663    0.004571    -0.00965   6.935e-05       0.499       6.056       6.099
+  回数との順位相関（−1 が理想）: bald_cat -0.80, bald_cat_mc -0.50, p2e -0.80
+  腕の間の幅: bald_cat 0.1795, bald_cat_mc 0.1728, p2e 0.002413, oracle 0.803, prag 1.01
+  要約（seed 平均）: bald_cat 未試行 0.03426 / 最多 0.01011 = 3.39 倍, ρ -0.80; bald_cat_mc 未試行 0.04823 / 最多 -0.01811 = 4.82e+10 倍, ρ -0.70; p2e 未試行 0.0005155 / 最多 0.0001513 = 3.41 倍, ρ -0.80; oracle 未試行 0.8047 / 最多 0.001663 = 484 倍
+
+######## ensemble.bootstrap_keep=0.5 ensemble.prior_scale=10
+周回 1/1: スクリプトで 4 エピソード集めます...
+  update 001 total=2.3639 recon=1.0068 rew=1.2471 kl=0.1100 ens=20.5905
+  update 010 total=2.0672 recon=0.8639 rew=1.0693 kl=0.1340 ens=20.1486
+  update 020 total=2.0077 recon=0.8220 rew=1.0676 kl=0.1181 ens=19.1606
+  update 030 total=2.0075 recon=0.7538 rew=1.0605 kl=0.1932 ens=18.7813
+  update 040 total=2.0536 recon=0.6080 rew=1.0447 kl=0.4009 ens=18.4827
+  update 050 total=2.2545 recon=0.3773 rew=1.0104 kl=0.8669 ens=17.8446
+  update 060 total=2.4648 recon=0.1161 rew=0.9625 kl=1.3863 ens=16.5749
+  update 070 total=2.0790 recon=0.0659 rew=0.9639 kl=1.0492 ens=15.2747
+  update 080 total=1.9383 recon=0.0849 rew=0.9650 kl=0.8884 ens=14.0631
+  update 090 total=2.1127 recon=0.1024 rew=0.9741 kl=1.0361 ens=12.5110
+  update 100 total=2.1043 recon=0.0511 rew=0.9598 kl=1.0934 ens=11.2903
+  update 110 total=2.1648 recon=0.0353 rew=0.9558 kl=1.1737 ens=10.4849
+  update 120 total=2.1169 recon=0.0324 rew=0.9547 kl=1.1298 ens=10.1619
+  update 130 total=2.1660 recon=0.0473 rew=0.9594 kl=1.1593 ens=9.7109
+  update 140 total=1.9496 recon=0.0242 rew=0.9533 kl=0.9721 ens=9.3620
+  update 150 total=1.9737 recon=0.0410 rew=0.9591 kl=0.9736 ens=8.9265
+  update 160 total=2.0366 recon=0.0340 rew=0.9555 kl=1.0472 ens=8.6911
+  update 170 total=2.0527 recon=0.0267 rew=0.9545 kl=1.0714 ens=8.2286
+  update 180 total=2.0158 recon=0.0278 rew=0.9553 kl=1.0326 ens=8.0904
+  update 190 total=2.1065 recon=0.0234 rew=0.9538 kl=1.1293 ens=7.8122
+  update 200 total=1.9827 recon=0.0174 rew=0.9527 kl=1.0126 ens=7.6913
+  update 210 total=2.0551 recon=0.0497 rew=0.9603 kl=1.0451 ens=7.7100
+  update 220 total=2.0897 recon=0.0509 rew=0.9603 kl=1.0785 ens=7.4488
+  update 230 total=2.0126 recon=0.0475 rew=0.9602 kl=1.0049 ens=7.1584
+  update 240 total=2.0309 recon=0.0467 rew=0.9597 kl=1.0245 ens=7.1108
+  update 250 total=2.1820 recon=0.0336 rew=0.9557 kl=1.1927 ens=6.9397
+  update 260 total=2.1925 recon=0.0349 rew=0.9572 kl=1.2004 ens=6.9735
+  update 270 total=2.1031 recon=0.0451 rew=0.9600 kl=1.0981 ens=7.0169
+  update 280 total=2.0945 recon=0.0553 rew=0.9629 kl=1.0763 ens=6.7543
+  update 290 total=2.0472 recon=0.0393 rew=0.9586 kl=1.0493 ens=6.8214
+  update 300 total=2.0417 recon=0.0231 rew=0.9523 kl=1.0662 ens=6.7506
+  update 310 total=2.1818 recon=0.0629 rew=0.9647 kl=1.1542 ens=6.7322
+  update 320 total=2.0060 recon=0.0564 rew=0.9622 kl=0.9874 ens=6.8496
+  update 330 total=2.0438 recon=0.0332 rew=0.9560 kl=1.0546 ens=6.7369
+  update 340 total=2.0439 recon=0.0261 rew=0.9546 kl=1.0632 ens=6.7607
+  update 350 total=2.1022 recon=0.0360 rew=0.9577 kl=1.1085 ens=6.6813
+  update 360 total=2.0965 recon=0.0346 rew=0.9568 kl=1.1050 ens=6.6840
+  update 370 total=2.0588 recon=0.0373 rew=0.9569 kl=1.0646 ens=6.7535
+  update 380 total=2.0864 recon=0.0287 rew=0.9553 kl=1.1023 ens=6.7429
+  update 390 total=2.1079 recon=0.0553 rew=0.9617 kl=1.0909 ens=6.6890
+  update 400 total=2.1302 recon=0.0264 rew=0.9540 kl=1.1498 ens=6.6899
+  update 410 total=2.2036 recon=0.0579 rew=0.9621 kl=1.1836 ens=6.7494
+  update 420 total=2.1507 recon=0.0828 rew=0.9695 kl=1.0985 ens=6.6887
+  update 430 total=2.0957 recon=0.0749 rew=0.9668 kl=1.0539 ens=6.7252
+  update 440 total=2.0375 recon=0.0532 rew=0.9620 kl=1.0223 ens=6.6587
+  update 450 total=2.1784 recon=0.0768 rew=0.9689 kl=1.1328 ens=6.6440
+  update 460 total=2.0968 recon=0.0641 rew=0.9633 kl=1.0694 ens=6.5506
+  update 470 total=2.1257 recon=0.0781 rew=0.9688 kl=1.0789 ens=6.4973
+  update 480 total=2.1066 recon=0.0697 rew=0.9657 kl=1.0711 ens=6.4852
+  update 490 total=2.2255 recon=0.0519 rew=0.9604 kl=1.2132 ens=6.4515
+  update 500 total=2.0640 recon=0.0607 rew=0.9638 kl=1.0394 ens=6.4583
+  update 510 total=2.1293 recon=0.0732 rew=0.9663 kl=1.0898 ens=6.4470
+  update 520 total=2.0124 recon=0.0570 rew=0.9627 kl=0.9927 ens=6.3898
+  update 530 total=2.0898 recon=0.0402 rew=0.9574 kl=1.0921 ens=6.3371
+  update 540 total=2.0102 recon=0.0667 rew=0.9651 kl=0.9784 ens=6.3275
+  update 550 total=2.1130 recon=0.0647 rew=0.9642 kl=1.0841 ens=6.3222
+  update 560 total=2.2484 recon=0.0584 rew=0.9630 kl=1.2270 ens=6.2811
+  update 570 total=2.0298 recon=0.0458 rew=0.9586 kl=1.0254 ens=6.3089
+  update 580 total=2.0939 recon=0.0614 rew=0.9634 kl=1.0691 ens=6.2851
+  update 590 total=2.1240 recon=0.0816 rew=0.9704 kl=1.0721 ens=6.2854
+  update 600 total=2.1715 recon=0.0728 rew=0.9673 kl=1.1315 ens=6.2275
+  update 610 total=2.1374 recon=0.0899 rew=0.9720 kl=1.0755 ens=6.3163
+  update 620 total=2.0401 recon=0.0714 rew=0.9665 kl=1.0022 ens=6.3085
+  update 630 total=2.1603 recon=0.0501 rew=0.9600 kl=1.1503 ens=6.3003
+  update 640 total=2.0291 recon=0.0469 rew=0.9599 kl=1.0223 ens=6.2873
+  update 650 total=2.0207 recon=0.0615 rew=0.9636 kl=0.9956 ens=6.3354
+  update 660 total=1.9391 recon=0.0390 rew=0.9578 kl=0.9423 ens=6.2975
+  update 670 total=2.1362 recon=0.0741 rew=0.9675 kl=1.0946 ens=6.2756
+  update 680 total=2.1244 recon=0.0498 rew=0.9600 kl=1.1147 ens=6.3240
+  update 690 total=2.0194 recon=0.0654 rew=0.9655 kl=0.9884 ens=6.3199
+  update 700 total=2.0003 recon=0.0309 rew=0.9540 kl=1.0154 ens=6.4672
+  update 710 total=2.0604 recon=0.0480 rew=0.9606 kl=1.0518 ens=6.5568
+  update 720 total=1.9438 recon=0.0614 rew=0.9632 kl=0.9192 ens=6.6164
+  update 730 total=2.1754 recon=0.0544 rew=0.9615 kl=1.1595 ens=6.5367
+  update 740 total=2.1378 recon=0.0780 rew=0.9688 kl=1.0911 ens=6.4562
+  update 750 total=1.9981 recon=0.0597 rew=0.9628 kl=0.9756 ens=6.4461
+  update 760 total=1.9953 recon=0.0286 rew=0.9550 kl=1.0117 ens=6.4017
+  update 770 total=2.1185 recon=0.0457 rew=0.9582 kl=1.1146 ens=6.3923
+  update 780 total=1.9694 recon=0.0436 rew=0.9592 kl=0.9666 ens=6.3279
+  update 790 total=2.2163 recon=0.0737 rew=0.9670 kl=1.1756 ens=6.2984
+  update 800 total=2.0421 recon=0.0473 rew=0.9604 kl=1.0343 ens=6.3073
+  mean return: 57.794
+  累計の更新: 800 回
+
+== seed 0（学習 17.4s、z の一様エントロピー 16.64）
+        count          mu      oracle    bald_cat bald_cat_mc         p2e        prag   z_entropy    member_H
+            0           0      0.8047      0.2389      0.2806    0.003487      0.6582        4.36       6.073
+            5         0.3     0.08718      0.1257      0.1472    0.001771      0.2992       4.366        6.14
+           20         0.6      0.0241     0.06416     0.03963   0.0009203      0.5568         5.6       6.249
+           75           1    0.006601     0.04019    -0.05031   0.0005589       1.123       5.056       6.143
+          300         0.5    0.001663     0.02913  -0.0006728   0.0004066      0.5215        5.14       6.252
+  回数との順位相関（−1 が理想）: bald_cat -1.00, bald_cat_mc -0.90, p2e -1.00
+  腕の間の幅: bald_cat 0.2098, bald_cat_mc 0.3309, p2e 0.003081, oracle 0.803, prag 0.824
+周回 1/1: スクリプトで 4 エピソード集めます...
+  update 001 total=2.0337 recon=0.8567 rew=1.0661 kl=0.1109 ens=20.5909
+  update 010 total=1.8328 recon=0.7192 rew=1.0035 kl=0.1101 ens=19.9621
+  update 020 total=1.7891 recon=0.5967 rew=1.0416 kl=0.1508 ens=19.2866
+  update 030 total=1.6516 recon=0.2687 rew=1.0096 kl=0.3733 ens=18.8300
+  update 040 total=2.1972 recon=0.1127 rew=0.9581 kl=1.1264 ens=17.9027
+  update 050 total=2.2483 recon=0.0275 rew=0.9572 kl=1.2636 ens=16.4211
+  update 060 total=1.8360 recon=0.0550 rew=0.9578 kl=0.8232 ens=15.2137
+  update 070 total=1.9603 recon=0.0674 rew=0.9640 kl=0.9289 ens=13.6558
+  update 080 total=1.7711 recon=0.0331 rew=0.9561 kl=0.7819 ens=12.1385
+  update 090 total=1.9019 recon=0.0257 rew=0.9544 kl=0.9217 ens=10.5840
+  update 100 total=1.9338 recon=0.0292 rew=0.9552 kl=0.9495 ens=9.5709
+  update 110 total=2.0011 recon=0.0448 rew=0.9595 kl=0.9968 ens=8.9355
+  update 120 total=1.9778 recon=0.0279 rew=0.9551 kl=0.9948 ens=8.4080
+  update 130 total=1.8774 recon=0.0136 rew=0.9511 kl=0.9127 ens=8.0984
+  update 140 total=1.8797 recon=0.0135 rew=0.9521 kl=0.9140 ens=7.8416
+  update 150 total=1.7888 recon=0.0116 rew=0.9508 kl=0.8264 ens=7.7524
+  update 160 total=1.8620 recon=0.0130 rew=0.9525 kl=0.8964 ens=7.5015
+  update 170 total=1.9129 recon=0.0166 rew=0.9529 kl=0.9434 ens=7.5148
+  update 180 total=1.7925 recon=-0.0067 rew=0.9459 kl=0.8532 ens=7.5104
+  update 190 total=1.8341 recon=-0.0080 rew=0.9469 kl=0.8952 ens=7.3345
+  update 200 total=1.8334 recon=-0.0048 rew=0.9474 kl=0.8908 ens=7.0668
+  update 210 total=2.0895 recon=0.0421 rew=0.9573 kl=1.0900 ens=7.0018
+  update 220 total=1.8456 recon=0.0420 rew=0.9576 kl=0.8459 ens=6.8104
+  update 230 total=1.8633 recon=0.0304 rew=0.9550 kl=0.8780 ens=6.8068
+  update 240 total=2.0305 recon=0.0379 rew=0.9557 kl=1.0369 ens=6.6324
+  update 250 total=1.8014 recon=-0.0053 rew=0.9470 kl=0.8597 ens=6.6142
+  update 260 total=1.8464 recon=0.0182 rew=0.9530 kl=0.8751 ens=6.4967
+  update 270 total=2.1146 recon=0.0642 rew=0.9669 kl=1.0834 ens=6.4321
+  update 280 total=1.9401 recon=0.0501 rew=0.9621 kl=0.9279 ens=6.4059
+  update 290 total=1.9167 recon=0.0405 rew=0.9606 kl=0.9157 ens=6.2807
+  update 300 total=2.1157 recon=0.0461 rew=0.9597 kl=1.1099 ens=6.4223
+  update 310 total=1.9021 recon=0.0413 rew=0.9582 kl=0.9026 ens=6.3906
+  update 320 total=1.9047 recon=0.0118 rew=0.9502 kl=0.9426 ens=6.3512
+  update 330 total=1.8998 recon=0.0266 rew=0.9539 kl=0.9194 ens=6.3109
+  update 340 total=2.0073 recon=0.0186 rew=0.9525 kl=1.0362 ens=6.2653
+  update 350 total=1.7581 recon=0.0307 rew=0.9568 kl=0.7706 ens=6.2213
+  update 360 total=1.8055 recon=0.0225 rew=0.9533 kl=0.8297 ens=6.1259
+  update 370 total=1.9688 recon=0.0166 rew=0.9522 kl=0.9999 ens=6.1990
+  update 380 total=1.9191 recon=0.0222 rew=0.9531 kl=0.9437 ens=6.2928
+  update 390 total=2.0979 recon=0.0569 rew=0.9626 kl=1.0784 ens=6.2181
+  update 400 total=2.0249 recon=0.0483 rew=0.9603 kl=1.0163 ens=6.1398
+  update 410 total=1.9648 recon=0.0192 rew=0.9521 kl=0.9935 ens=6.1889
+  update 420 total=2.1666 recon=0.0567 rew=0.9629 kl=1.1470 ens=6.1468
+  update 430 total=2.0104 recon=0.0480 rew=0.9609 kl=1.0015 ens=6.1828
+  update 440 total=2.0339 recon=0.0377 rew=0.9579 kl=1.0384 ens=6.1375
+  update 450 total=1.9749 recon=0.0292 rew=0.9559 kl=0.9898 ens=6.1274
+  update 460 total=1.9106 recon=0.0125 rew=0.9511 kl=0.9471 ens=6.2096
+  update 470 total=1.9229 recon=0.0140 rew=0.9509 kl=0.9581 ens=6.1175
+  update 480 total=1.9853 recon=0.0381 rew=0.9584 kl=0.9888 ens=6.1424
+  update 490 total=2.0338 recon=0.0166 rew=0.9505 kl=1.0668 ens=6.1361
+  update 500 total=2.0634 recon=0.0463 rew=0.9610 kl=1.0561 ens=6.1103
+  update 510 total=1.9718 recon=0.0313 rew=0.9567 kl=0.9839 ens=6.0793
+  update 520 total=1.8903 recon=0.0333 rew=0.9571 kl=0.8998 ens=6.0584
+  update 530 total=1.9667 recon=0.0135 rew=0.9514 kl=1.0018 ens=6.1259
+  update 540 total=2.0719 recon=0.0175 rew=0.9518 kl=1.1027 ens=6.1298
+  update 550 total=2.1008 recon=0.0360 rew=0.9571 kl=1.1077 ens=6.1220
+  update 560 total=1.8615 recon=0.0061 rew=0.9491 kl=0.9062 ens=6.0997
+  update 570 total=1.8982 recon=0.0062 rew=0.9498 kl=0.9422 ens=6.0809
+  update 580 total=1.8518 recon=0.0127 rew=0.9508 kl=0.8883 ens=6.0996
+  update 590 total=1.9779 recon=0.0139 rew=0.9519 kl=1.0121 ens=6.0727
+  update 600 total=2.0095 recon=0.0217 rew=0.9540 kl=1.0339 ens=6.0682
+  update 610 total=1.8628 recon=0.0282 rew=0.9548 kl=0.8797 ens=6.1067
+  update 620 total=1.8338 recon=0.0149 rew=0.9516 kl=0.8672 ens=6.0944
+  update 630 total=2.0066 recon=0.0391 rew=0.9577 kl=1.0099 ens=6.1706
+  update 640 total=2.0683 recon=0.0102 rew=0.9509 kl=1.1072 ens=6.1695
+  update 650 total=1.9885 recon=0.0225 rew=0.9544 kl=1.0115 ens=6.0792
+  update 660 total=1.9760 recon=0.0361 rew=0.9571 kl=0.9828 ens=6.0614
+  update 670 total=1.8039 recon=0.0196 rew=0.9535 kl=0.8307 ens=6.0710
+  update 680 total=1.9750 recon=0.0128 rew=0.9517 kl=1.0106 ens=6.0858
+  update 690 total=1.9559 recon=0.0252 rew=0.9548 kl=0.9760 ens=6.0921
+  update 700 total=1.9431 recon=0.0154 rew=0.9526 kl=0.9750 ens=6.0803
+  update 710 total=2.0201 recon=0.0345 rew=0.9563 kl=1.0292 ens=6.0608
+  update 720 total=1.9438 recon=0.0192 rew=0.9536 kl=0.9710 ens=6.0298
+  update 730 total=2.2120 recon=0.0208 rew=0.9544 kl=1.2368 ens=6.1053
+  update 740 total=2.0736 recon=0.0407 rew=0.9581 kl=1.0749 ens=6.0818
+  update 750 total=1.9775 recon=0.0063 rew=0.9489 kl=1.0223 ens=6.1316
+  update 760 total=2.1539 recon=0.0131 rew=0.9510 kl=1.1897 ens=6.1567
+  update 770 total=1.9932 recon=0.0289 rew=0.9555 kl=1.0089 ens=5.9878
+  update 780 total=1.8443 recon=0.0029 rew=0.9477 kl=0.8937 ens=6.0887
+  update 790 total=1.9011 recon=0.0004 rew=0.9484 kl=0.9523 ens=6.0899
+  update 800 total=1.9609 recon=0.0202 rew=0.9532 kl=0.9875 ens=6.0239
+  mean return: 11.021
+  累計の更新: 800 回
+
+== seed 1（学習 15.7s、z の一様エントロピー 16.64）
+        count          mu      oracle    bald_cat bald_cat_mc         p2e        prag   z_entropy    member_H
+            0         0.3      0.8047       0.274      0.2261    0.003997      0.1886       5.622       5.803
+            5         0.6     0.08718      0.1635      0.1227    0.002392      0.5633       4.422       5.956
+           20           1      0.0241     0.06498   -0.004404   0.0008783      0.8105       3.513       5.807
+           75         0.5    0.006601     0.06097     0.03197   0.0008933      0.3519       4.421       6.024
+          300           0    0.001663     0.04342   -0.002247   0.0006342     -0.1132       5.611       6.007
+  回数との順位相関（−1 が理想）: bald_cat -1.00, bald_cat_mc -0.70, p2e -0.90
+  腕の間の幅: bald_cat 0.2306, bald_cat_mc 0.2305, p2e 0.003362, oracle 0.803, prag 0.924
+周回 1/1: スクリプトで 4 エピソード集めます...
+  update 001 total=2.1184 recon=0.9125 rew=1.0959 kl=0.1100 ens=20.5226
+  update 010 total=2.0066 recon=0.8294 rew=1.0562 kl=0.1210 ens=19.9469
+  update 020 total=1.9654 recon=0.7547 rew=1.0610 kl=0.1498 ens=19.2253
+  update 030 total=1.9542 recon=0.5853 rew=1.0327 kl=0.3362 ens=18.8981
+  update 040 total=2.0496 recon=0.2351 rew=0.9973 kl=0.8172 ens=18.5439
+  update 050 total=2.5235 recon=0.0406 rew=0.9547 kl=1.5282 ens=17.2542
+  update 060 total=2.0721 recon=0.0379 rew=0.9575 kl=1.0768 ens=16.1448
+  update 070 total=1.7702 recon=0.0841 rew=0.9668 kl=0.7193 ens=14.9863
+  update 080 total=1.9878 recon=0.0768 rew=0.9635 kl=0.9475 ens=13.4158
+  update 090 total=2.0160 recon=0.0235 rew=0.9525 kl=1.0401 ens=11.9924
+  update 100 total=2.0005 recon=0.0426 rew=0.9581 kl=0.9998 ens=11.1492
+  update 110 total=2.0673 recon=0.0261 rew=0.9519 kl=1.0893 ens=10.3517
+  update 120 total=1.8985 recon=0.0229 rew=0.9523 kl=0.9233 ens=9.7739
+  update 130 total=2.0361 recon=0.0160 rew=0.9507 kl=1.0694 ens=9.1757
+  update 140 total=1.9871 recon=0.0392 rew=0.9580 kl=0.9899 ens=8.7202
+  update 150 total=1.8989 recon=0.0454 rew=0.9585 kl=0.8949 ens=8.2846
+  update 160 total=1.8905 recon=0.0187 rew=0.9521 kl=0.9197 ens=7.9666
+  update 170 total=1.8529 recon=0.0163 rew=0.9522 kl=0.8844 ens=7.6036
+  update 180 total=1.9445 recon=0.0134 rew=0.9509 kl=0.9802 ens=7.5331
+  update 190 total=1.9960 recon=0.0507 rew=0.9610 kl=0.9843 ens=7.1809
+  update 200 total=1.9809 recon=0.0442 rew=0.9589 kl=0.9777 ens=7.1533
+  update 210 total=1.8850 recon=0.0428 rew=0.9584 kl=0.8839 ens=7.0789
+  update 220 total=1.9507 recon=0.0480 rew=0.9595 kl=0.9432 ens=6.8845
+  update 230 total=2.0379 recon=0.0646 rew=0.9647 kl=1.0086 ens=6.7806
+  update 240 total=1.9608 recon=0.0433 rew=0.9595 kl=0.9580 ens=6.6913
+  update 250 total=2.0943 recon=0.0332 rew=0.9557 kl=1.1054 ens=6.6349
+  update 260 total=2.0254 recon=0.0206 rew=0.9528 kl=1.0520 ens=6.5173
+  update 270 total=2.0432 recon=0.0367 rew=0.9571 kl=1.0494 ens=6.5236
+  update 280 total=1.9302 recon=0.0242 rew=0.9529 kl=0.9530 ens=6.5002
+  update 290 total=2.0709 recon=0.0261 rew=0.9544 kl=1.0903 ens=6.3834
+  update 300 total=1.9788 recon=0.0207 rew=0.9526 kl=1.0054 ens=6.4762
+  update 310 total=2.0535 recon=0.0403 rew=0.9580 kl=1.0552 ens=6.3938
+  update 320 total=2.0935 recon=0.0771 rew=0.9678 kl=1.0486 ens=6.2842
+  update 330 total=1.9941 recon=0.0041 rew=0.9477 kl=1.0423 ens=6.3250
+  update 340 total=2.0616 recon=0.0246 rew=0.9542 kl=1.0828 ens=6.2667
+  update 350 total=2.0372 recon=0.0337 rew=0.9560 kl=1.0475 ens=6.2858
+  update 360 total=1.9920 recon=0.0269 rew=0.9546 kl=1.0106 ens=6.2721
+  update 370 total=2.1368 recon=0.0494 rew=0.9606 kl=1.1268 ens=6.2076
+  update 380 total=1.9980 recon=0.0279 rew=0.9551 kl=1.0150 ens=6.2185
+  update 390 total=2.0044 recon=0.0321 rew=0.9560 kl=1.0162 ens=6.2233
+  update 400 total=2.0548 recon=0.0302 rew=0.9553 kl=1.0693 ens=6.2206
+  update 410 total=2.2950 recon=0.0745 rew=0.9671 kl=1.2533 ens=6.3759
+  update 420 total=2.1709 recon=0.0548 rew=0.9624 kl=1.1537 ens=6.2875
+  update 430 total=2.1376 recon=0.0584 rew=0.9621 kl=1.1171 ens=6.2266
+  update 440 total=2.0351 recon=0.0587 rew=0.9631 kl=1.0134 ens=6.2291
+  update 450 total=2.0892 recon=0.0285 rew=0.9538 kl=1.1070 ens=6.2244
+  update 460 total=2.0114 recon=0.0436 rew=0.9592 kl=1.0087 ens=6.2274
+  update 470 total=2.0816 recon=0.0524 rew=0.9604 kl=1.0687 ens=6.2118
+  update 480 total=2.0676 recon=0.0530 rew=0.9616 kl=1.0530 ens=6.1968
+  update 490 total=2.0542 recon=0.0612 rew=0.9632 kl=1.0297 ens=6.1864
+  update 500 total=2.1114 recon=0.0526 rew=0.9608 kl=1.0979 ens=6.1863
+  update 510 total=2.1413 recon=0.0486 rew=0.9600 kl=1.1327 ens=6.1768
+  update 520 total=2.1255 recon=0.0576 rew=0.9631 kl=1.1049 ens=6.1196
+  update 530 total=2.0164 recon=0.0394 rew=0.9576 kl=1.0194 ens=6.1773
+  update 540 total=2.1553 recon=0.0750 rew=0.9675 kl=1.1127 ens=6.1181
+  update 550 total=2.1709 recon=0.0549 rew=0.9610 kl=1.1550 ens=6.1506
+  update 560 total=2.1305 recon=0.0252 rew=0.9540 kl=1.1514 ens=6.1277
+  update 570 total=2.0850 recon=0.0547 rew=0.9614 kl=1.0688 ens=6.1412
+  update 580 total=1.8567 recon=0.0130 rew=0.9505 kl=0.8932 ens=6.1245
+  update 590 total=2.0568 recon=0.0375 rew=0.9570 kl=1.0623 ens=6.1022
+  update 600 total=2.2503 recon=0.0557 rew=0.9621 kl=1.2326 ens=6.1523
+  update 610 total=2.1400 recon=0.0575 rew=0.9627 kl=1.1198 ens=6.1241
+  update 620 total=2.1974 recon=0.0447 rew=0.9592 kl=1.1935 ens=6.1560
+  update 630 total=2.1153 recon=0.0681 rew=0.9657 kl=1.0815 ens=6.1460
+  update 640 total=2.1446 recon=0.0382 rew=0.9568 kl=1.1496 ens=6.1168
+  update 650 total=2.1916 recon=0.0496 rew=0.9611 kl=1.1809 ens=6.1348
+  update 660 total=2.0416 recon=0.0470 rew=0.9599 kl=1.0346 ens=6.1038
+  update 670 total=1.9634 recon=0.0252 rew=0.9541 kl=0.9841 ens=6.1331
+  update 680 total=2.0723 recon=0.0235 rew=0.9524 kl=1.0964 ens=6.0864
+  update 690 total=1.9707 recon=0.0210 rew=0.9529 kl=0.9968 ens=6.0897
+  update 700 total=2.2001 recon=0.0476 rew=0.9599 kl=1.1926 ens=6.1215
+  update 710 total=2.1170 recon=0.0228 rew=0.9532 kl=1.1410 ens=6.0794
+  update 720 total=2.0732 recon=0.0208 rew=0.9531 kl=1.0993 ens=6.1036
+  update 730 total=2.1200 recon=0.0458 rew=0.9579 kl=1.1164 ens=6.0966
+  update 740 total=2.1069 recon=0.0379 rew=0.9575 kl=1.1114 ens=6.1246
+  update 750 total=2.2128 recon=0.0357 rew=0.9567 kl=1.2204 ens=6.1632
+  update 760 total=1.9735 recon=0.0202 rew=0.9528 kl=1.0005 ens=6.0806
+  update 770 total=2.1560 recon=0.0296 rew=0.9550 kl=1.1714 ens=6.1221
+  update 780 total=2.0704 recon=0.0492 rew=0.9604 kl=1.0608 ens=6.1187
+  update 790 total=2.1613 recon=0.0530 rew=0.9622 kl=1.1461 ens=6.0837
+  update 800 total=2.1787 recon=0.0642 rew=0.9655 kl=1.1490 ens=6.1121
+  mean return: 24.918
+  累計の更新: 800 回
+
+== seed 2（学習 20.4s、z の一様エントロピー 16.64）
+        count          mu      oracle    bald_cat bald_cat_mc         p2e        prag   z_entropy    member_H
+            0         0.6      0.8047      0.1918      0.1949    0.002797      0.3149       5.567       5.939
+            5           1     0.08718      0.2172      0.1951    0.002844       1.018       5.162       5.459
+           20         0.5      0.0241     0.01271    -0.01353   0.0001734      0.4856       4.882       6.089
+           75           0    0.006601     0.02077     0.06111   0.0002991     0.01011       4.821       6.055
+          300         0.3    0.001663     0.01116   -0.009488   0.0001632       0.499       6.056       6.073
+  回数との順位相関（−1 が理想）: bald_cat -0.80, bald_cat_mc -0.60, p2e -0.80
+  腕の間の幅: bald_cat 0.206, bald_cat_mc 0.2086, p2e 0.002681, oracle 0.803, prag 1.01
+  要約（seed 平均）: bald_cat 未試行 0.2349 / 最多 0.0279 = 8.42 倍, ρ -0.93; bald_cat_mc 未試行 0.2339 / 最多 -0.004136 = 2.34e+11 倍, ρ -0.73; p2e 未試行 0.003427 / 最多 0.0004013 = 8.54 倍, ρ -0.90; oracle 未試行 0.8047 / 最多 0.001663 = 484 倍
+
+結果: active_inference/results/param_ig_probe/rpf/boot_a.json

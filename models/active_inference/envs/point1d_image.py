@@ -16,8 +16,8 @@ class Point1DImageEnv(Point1DEnv):
     def __init__(self, image_size: int = 32, **kwargs):
         super().__init__(**kwargs)
         self.image_size = int(image_size)
-        self.obs_space = {
-            **self.obs_space,
+        self._obs_spaces = {
+            **self._obs_spaces,
             "image": Space(np.uint8, (self.image_size, self.image_size, 1)),
         }
 

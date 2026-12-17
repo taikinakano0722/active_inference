@@ -62,18 +62,41 @@ def is_vector_space(space: Space) -> bool:
     return space.is_vector
 
 
+# DreamerV3 の契約で、環境が観測に必ず入れるキー。エージェントの入力でも、再構成の対象でもない。
+RESERVED_OBS_KEYS = ("reward", "is_first", "is_last", "is_terminal")
+# 行動空間のうち、環境のやり直しを指示するキー。エージェントは出さない。
+RESET_KEY = "reset"
+# 記録専用の観測キーの接頭辞。値はスカラー。エージェントには渡さない（DreamerV3 の log/）。
+LOG_PREFIX = "log/"
+
+
+def is_agent_obs_key(key: str) -> bool:
+    """エージェントが受け取る観測キーか。reward / is_* / log/* は除く。"""
+    return key not in RESERVED_OBS_KEYS and not key.startswith(LOG_PREFIX)
+
+
+def agent_obs_space(obs_space: dict[str, Space]) -> dict[str, Space]:
+    return {k: v for k, v in obs_space.items() if is_agent_obs_key(k)}
+
+
+def agent_act_space(act_space: dict[str, Space]) -> dict[str, Space]:
+    """reset を除いた行動空間。DreamerV3 の main.py がエージェントへ渡すものと同じ。"""
+    return {k: v for k, v in act_space.items() if k != RESET_KEY}
+
+
 def flatten_action(action: dict[str, np.ndarray | jnp.ndarray], act_space: dict[str, Space]) -> jnp.ndarray:
-    """行動辞書を1本のベクトルに連結する。離散は one-hot をそのまま使う。"""
+    """行動辞書を1本のベクトルに連結する。離散は one-hot をそのまま使う。reset は含めない。"""
     parts = []
-    for key in sorted(act_space.keys()):
+    for key in sorted(agent_act_space(act_space).keys()):
         a = action[key]
         parts.append(jnp.asarray(a, dtype=jnp.float32).reshape(-1))
     return jnp.concatenate(parts, axis=-1)
 
 
 def action_dim(act_space: dict[str, Space]) -> int:
+    """エージェントの行動ベクトルの長さ。reset は含めない。"""
     total = 0
-    for space in act_space.values():
+    for space in agent_act_space(act_space).values():
         if space.discrete:
             assert space.n is not None
             total += space.n

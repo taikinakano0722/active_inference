@@ -1,0 +1,222 @@
+"""想像の 1 歩の EFE の項と、行動列の評価。
+
+想像の 1 歩（状態 s_t = (h_t, z_t) と行動 a_t から）:
+  1. パラメータの情報利得: 計器（アンサンブル）に (feat(s_t), a_t) を入れ、K 個の z_{t+1} の予測から推定
+  2. RSSM の prior で h_{t+1} と p(z_{t+1}|h_{t+1}) を作り、z_{t+1} を 1 つ引く
+  3. 実用項: 報酬ヘッドの平均（報酬 = 選好の対数尤度とみなす）
+  4. 状態の情報利得: efe/state_ig.py の推定器
+
+部品は agent から属性で取る（rssm, encoder, obs_decoder, reward_decoder, ensemble,
+embed_head, latent_kl_head）。使わない部品は None でよい。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from types import SimpleNamespace
+from typing import Any
+
+import jax
+import jax.numpy as jnp
+
+from . import state_ig as sig
+from .names import resolve_state_ig
+from .param_ig import param_ig_from_prediction
+from .terms import EFETerms, combine
+
+
+@dataclass(frozen=True)
+class EFESettings:
+    """EFE の計算が読む設定だけを持つ。ハッシュ可能で、JIT の static に使える。"""
+
+    state_ig: str = "prior_entropy"
+    param_ig: str = "none"
+    w_prag: float = 1.0
+    w_state: float = 1.0
+    w_param: float = 1.0
+    kl_samples: int = 8
+    bald_samples: int = 64
+    opax_log: bool = True
+    opax_aleatoric: bool = True
+
+    @classmethod
+    def from_config(cls, config: Any) -> "EFESettings":
+        """Config（または efe_mode と重みを持つ旧い設定オブジェクト）から作る。"""
+        if isinstance(config, EFESettings):
+            return config
+        efe = _get(config, "efe", None)
+        return cls(
+            state_ig=resolve_state_ig(config.efe_mode),
+            param_ig=_get(efe, "param_ig", "none"),
+            w_prag=float(config.pragmatic_weight),
+            w_state=float(config.epistemic_weight),
+            w_param=float(_get(efe, "param_weight", 1.0)),
+            kl_samples=int(_get(efe, "kl_samples", 8)),
+            bald_samples=int(_get(efe, "bald_samples", 64)),
+            opax_log=bool(_get(efe, "opax_log", True)),
+            opax_aleatoric=bool(_get(efe, "opax_aleatoric", True)),
+        )
+
+    def g(self, terms: EFETerms) -> jnp.ndarray:
+        return combine(terms, self.w_prag, self.w_state, self.w_param)
+
+
+def _get(obj, name, default):
+    if obj is None:
+        return default
+    try:
+        return getattr(obj, name)
+    except (AttributeError, KeyError):
+        return default
+
+
+def _part(parts, name):
+    return getattr(parts, name, None)
+
+
+def param_ig_step(parts, state: dict, action: jnp.ndarray, settings: EFESettings, key: jax.Array) -> jnp.ndarray:
+    """遷移 (s_t, a_t) → z_{t+1} についての、パラメータの情報利得。"""
+    if settings.param_ig == "none":
+        return jnp.float32(0.0)
+    ensemble = _part(parts, "ensemble")
+    if ensemble is None:
+        raise ValueError(
+            f"efe.param_ig={settings.param_ig} には ensemble が要ります（Agent.create が作ります）。"
+        )
+    k_pred, k_ig = jax.random.split(key)
+    x = ensemble_input(parts.rssm, state, action)
+    pred = ensemble.predict(x, k_pred)
+    return param_ig_from_prediction(
+        settings.param_ig,
+        pred,
+        k_ig,
+        bald_samples=settings.bald_samples,
+        opax_log=settings.opax_log,
+        opax_aleatoric=settings.opax_aleatoric,
+    )
+
+
+def ensemble_input(rssm, state: dict, action: jnp.ndarray) -> jnp.ndarray:
+    return jnp.concatenate(
+        [rssm.feature(state), action.astype(jnp.float32).reshape(-1)], axis=-1
+    )
+
+
+def state_ig_step(parts, next_state: dict, prior, settings: EFESettings, key: jax.Array) -> jnp.ndarray:
+    """想像した h_{t+1} と p(z_{t+1}|h_{t+1}) についての、状態の情報利得。"""
+    kind = settings.state_ig
+    rssm = parts.rssm
+    deter = next_state["deter"]
+    if kind == "none":
+        return jnp.float32(0.0)
+    if kind == "prior_entropy":
+        return prior.entropy()
+    if kind == "kl_mean":
+        return sig.kl_mean(rssm, parts.encoder, parts.obs_decoder, deter, next_state["stoch"], prior)
+    if kind == "kl_mc":
+        return sig.kl_mc(rssm, parts.encoder, parts.obs_decoder, deter, prior, key, settings.kl_samples)
+    if kind == "kl_mc_embed":
+        head = _part(parts, "embed_head")
+        if head is None:
+            raise ValueError("efe_mode=kl_mc_embed には embed_head が要ります（Agent.create が作ります）。")
+        return sig.kl_mc_embed(rssm, head, deter, prior, key, settings.kl_samples)
+    if kind == "latent_kl":
+        head = _part(parts, "latent_kl_head")
+        if head is None:
+            raise ValueError("efe_mode=latent_kl には latent_kl_head が要ります（Agent.create が作ります）。")
+        return head(rssm.feature(next_state)).mean()
+    raise ValueError(f"未知の状態の情報利得: {kind}")
+
+
+def imagine_step(parts, state: dict, action: jnp.ndarray, settings: EFESettings, key: jax.Array):
+    """想像の 1 歩。(次の状態, EFETerms) を返す。"""
+    # 事前分布のサンプルには key をそのまま使う（旧 efe.py と同じ乱数になる）。
+    k_prior = key
+    k_param = jax.random.fold_in(key, 1)
+    k_state = jax.random.fold_in(key, 2)
+    param = param_ig_step(parts, state, action, settings, k_param)
+    next_state, prior = parts.rssm.prior(state, action, k_prior)
+    feat = parts.rssm.feature(next_state)
+    if settings.w_prag:
+        prag = parts.reward_decoder(feat).mean()
+    else:
+        prag = jnp.float32(0.0)
+    state_ig = state_ig_step(parts, next_state, prior, settings, k_state)
+    terms = EFETerms(
+        jnp.asarray(prag, jnp.float32).reshape(()),
+        jnp.asarray(state_ig, jnp.float32).reshape(()),
+        jnp.asarray(param, jnp.float32).reshape(()),
+    )
+    return next_state, terms
+
+
+def rollout_terms(parts, init_state: dict, actions: jnp.ndarray, settings: EFESettings, key: jax.Array) -> EFETerms:
+    """1 本の行動列 (T, A) の各時刻の項。各 (T,)。"""
+
+    def step(carry, action):
+        state, key = carry
+        key, k_use = jax.random.split(key)
+        state, terms = imagine_step(parts, state, action, settings, k_use)
+        return (state, key), terms
+
+    (_, _), terms = jax.lax.scan(step, (init_state, key), actions)
+    return terms
+
+
+def evaluate_sequences_terms(parts, init_state: dict, action_seqs: jnp.ndarray, config: Any, key: jax.Array) -> EFETerms:
+    """複数候補 (N, T, A) の各時刻の項。各 (N, T)。"""
+    settings = EFESettings.from_config(config)
+    keys = jax.random.split(key, action_seqs.shape[0])
+    return jax.vmap(lambda a, k: rollout_terms(parts, init_state, a, settings, k))(action_seqs, keys)
+
+
+# ---------------------------------------------------------------------------
+# 旧 efe.py の関数（呼び出し側を変えないために残す）
+# ---------------------------------------------------------------------------
+
+
+def compute_efe_from_parts(
+    reward_mean: jnp.ndarray,
+    prior_entropy: jnp.ndarray,
+    epistemic_kl: jnp.ndarray | None,
+    config: Any,
+) -> jnp.ndarray:
+    """スカラーの EFE。小さいほど良い。efe_mode が entropy なら事前エントロピー、それ以外は epistemic_kl を使う。"""
+    settings = EFESettings.from_config(config)
+    if settings.state_ig == "prior_entropy":
+        epistemic = prior_entropy
+    elif settings.state_ig == "none":
+        epistemic = jnp.zeros_like(prior_entropy)
+    else:
+        if epistemic_kl is None:
+            raise ValueError(f"efe_mode={config.efe_mode} には epistemic_kl が必要です。")
+        epistemic = epistemic_kl
+    return combine(EFETerms(reward_mean, epistemic, jnp.zeros_like(reward_mean)), settings.w_prag, settings.w_state, 0.0)
+
+
+def _parts(rssm, reward_decoder, encoder, obs_decoder, **extra):
+    return SimpleNamespace(
+        rssm=rssm,
+        reward_decoder=reward_decoder,
+        encoder=encoder,
+        obs_decoder=obs_decoder,
+        ensemble=extra.get("ensemble"),
+        embed_head=extra.get("embed_head"),
+        latent_kl_head=extra.get("latent_kl_head"),
+    )
+
+
+def evaluate_action_sequence(rssm, reward_decoder, encoder, obs_decoder, init_state, actions, config, key, **extra):
+    """1 本の行動列 (T, action_dim) の EFE 和。"""
+    settings = EFESettings.from_config(config)
+    parts = _parts(rssm, reward_decoder, encoder, obs_decoder, **extra)
+    terms = rollout_terms(parts, init_state, actions, settings, key)
+    return jnp.sum(settings.g(terms))
+
+
+def evaluate_action_sequences(rssm, reward_decoder, encoder, obs_decoder, init_state, action_seqs, config, key, **extra):
+    """複数候補 (N, T, action_dim) の EFE 和。形は (N,)。"""
+    settings = EFESettings.from_config(config)
+    parts = _parts(rssm, reward_decoder, encoder, obs_decoder, **extra)
+    terms = evaluate_sequences_terms(parts, init_state, action_seqs, settings, key)
+    return jnp.sum(settings.g(terms), axis=-1)

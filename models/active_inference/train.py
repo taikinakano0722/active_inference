@@ -1,118 +1,393 @@
-"""学習ループ。ランダム収集 → 世界モデル → 候補/方策。
+"""学習ループ。収集して世界モデルを更新し、方策モードなら方策も更新する。
 
-このファイルが実行の入口である。処理は train() に上から順に書いてあり、
-環境との対話は collect_episode() だけが行う。重みの更新そのものは
-agent.py の make_wm_step / make_policy_step に委譲する。
+このファイルが実行の入口である。環境との対話は collect_episode() だけが行う。
+重みの更新そのものは agent.py の make_wm_step / make_joint_step に委譲する。
 
-一段落で通る流れは次の5段階。
+train() は環境と設定を受け取る繰り返しで、環境ごとの数値は持たない。
 
-1. ランダム行動でエピソードを集め、リプレイバッファに入れる。
-2. そのデータで世界モデル（エンコーダ、RSSM、観測デコーダ、報酬デコーダ）を学ぶ。
-3. 候補モードで行動し、ランダムの平均リターンと比べる。方策の重みはまだ更新しない。
-4. バッファ上の事後状態を開始点にして、方策ネットを学ぶ。
-5. 方策モードで行動し、再びランダムの平均リターンと比べる。
+行動の中身は select_action と同じ2モード。収集では事後更新とまとめて
+step_latent_and_action を JIT する。random_initial が真のときだけ、
+1周目の行動を環境の一様サンプルにする。
+
+更新回数は固定エポックではなく train_ratio で決める。新しい環境ステップに比例し、
+チャンクをバッファへ入れた直後に行う。系列を切れる前は更新しない。
+1回の更新は、方策モードなら世界モデルと方策を同じバッチ・1回の observe で進め、
+候補モードなら世界モデルだけを進める。
+
+1周目の量は random_episodes / random_steps、2周目以降は collect_episodes / collect_steps。
+一般に1周目のほうが多い。episodes が 1 以上ならその本数、0 なら steps ステップ。
+done が来たチャンクはそこで区切る。
 """
 
 from __future__ import annotations
 
-import argparse
-from typing import Any
+from typing import Any, Callable, Protocol, Sequence
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
-import optax
 
 from active_inference.agent import (
     Agent,
-    get_posterior_state,
-    make_policy_step,
+    _actions_to_array,
+    _batch_encode,
+    make_joint_step,
     make_wm_step,
-    select_action,
-    world_model_loss,
+    step_latent_and_action,
 )
 from active_inference.config import Config
-from active_inference.envs.point1d import Point1DEnv
-from active_inference.replay_buffer import ReplayBuffer
-from active_inference.spaces import action_dim, flatten_action
+from active_inference.envs.driver import Driver
+from active_inference.replay_buffer import ReplayBuffer, StreamReplayBuffer
+from active_inference.spaces import (
+    Space,
+    action_dim,
+    agent_act_space,
+    flatten_action,
+    is_agent_obs_key,
+)
+
+
+def _should_log_update(done: int) -> bool:
+    """ログを出す更新番号か。ここでだけ metrics をホストへ戻す。"""
+    return done == 1 or done % 10 == 0
+
+
+# 表示する指標と、その短い名前。metrics に無いものは表示しない。
+_LOG_KEYS = (
+    ("loss/total", "total"),
+    ("loss/recon", "recon"),
+    ("loss/reward", "rew"),
+    ("loss/kl", "kl"),
+    ("loss/ensemble", "ens"),
+    ("loss/embed_head", "embed"),
+    ("loss/latent_kl_head", "lkl"),
+    ("policy/loss", "policy"),
+    ("policy/efe", "efe"),
+    ("efe/state_ig", "state_ig"),
+    ("efe/param_ig", "param_ig"),
+)
+
+
+def _format_metrics(m: dict[str, float]) -> str:
+    return " ".join(f"{short}={m[k]:.4f}" for k, short in _LOG_KEYS if k in m)
+
+
+class Env(Protocol):
+    """収集と学習が環境に求めるもの。DreamerV3 と同じ契約（envs/base.py）。
+
+    obs = env.step({"action": ..., "reset": bool})。一様な行動は env.sample_action()。
+    """
+
+    obs_space: dict[str, Space]
+    act_space: dict[str, Space]
+
+    def step(self, action: dict[str, np.ndarray]) -> dict[str, np.ndarray]: ...
+
+    def sample_action(self) -> dict[str, np.ndarray]: ...
+
+    def seed(self, seed: int) -> None: ...
+
+
+def _require_collection(
+    episodes: int,
+    steps: int,
+    episodes_name: str,
+    steps_name: str,
+) -> tuple[int, int]:
+    """episodes が 1 以上ならその本数。0 なら steps。
+
+    戻り値は (使うエピソード数, 使うステップ数)。使わない側は 0。
+    """
+    if episodes < 0:
+        raise ValueError(f"{episodes_name} は 0 以上にしてください。")
+    if episodes == 0:
+        if steps <= 0:
+            raise ValueError(
+                f"{episodes_name} が 0 のときは {steps_name} に"
+                " 1 以上のステップ数を指定してください。"
+            )
+        return 0, int(steps)
+    return int(episodes), 0
+
+
+class TrainRatio:
+    """集めた環境ステップから、勾配更新の回数を決める。
+
+    DreamerV3 の train_ratio と同じ比である。
+    更新 1 回は batch_steps（batch_size * seq_len）ステップをリプレイから使う。
+    したがって新しいステップ n に対する更新回数は train_ratio * n / batch_steps。
+    端数は切り捨て、余りは次の呼び出しへ持ち越す。
+    """
+
+    def __init__(self, train_ratio: float, batch_steps: int):
+        if train_ratio < 0:
+            raise ValueError("train_ratio は 0 以上にしてください。")
+        if batch_steps < 1:
+            raise ValueError("batch_steps は 1 以上にしてください。")
+        self._rate = float(train_ratio) / float(batch_steps)
+        self._step = 0
+
+    def updates_for(self, new_steps: int) -> int:
+        if new_steps < 0:
+            raise ValueError("new_steps は 0 以上にしてください。")
+        prev = self._step
+        self._step += int(new_steps)
+        return int(self._rate * self._step) - int(self._rate * prev)
+
+
+def _validate_train_config(config: Config) -> None:
+    """学習を始める前に、周回数と二つの収集量を確かめる。"""
+    if config.n_rounds < 1:
+        raise ValueError("n_rounds は 1 以上にしてください。")
+    if config.train_ratio < 0:
+        raise ValueError("train_ratio は 0 以上にしてください。")
+    if config.batch_size < 1 or config.seq_len < 1:
+        raise ValueError("batch_size と seq_len は 1 以上にしてください。")
+    if config.action_mode not in ("policy", "candidate", "actor_critic"):
+        raise ValueError(
+            "action_mode は 'policy'、'candidate'、'actor_critic' のどれかにしてください。"
+            f" 受け取った値: {config.action_mode}"
+        )
+    if config.replay_mode not in ("episode", "stream"):
+        raise ValueError(
+            "replay_mode は 'episode' か 'stream' にしてください。"
+            f" 受け取った値: {config.replay_mode}"
+        )
+    if config.replay_mode == "stream" and config.stream_capacity < 1:
+        raise ValueError("stream_capacity は 1 以上にしてください。")
+    # 方策の損失は想像中に旧方式の KL（平均の観測をエンコードし直す）を計算しない。
+    if config.action_mode in ("policy", "actor_critic") and config.state_ig_kind == "kl_mean":
+        raise ValueError(
+            "方策の更新は想像中に旧方式の KL を計算しないため、efe_mode は 'kl' 以外（'entropy' や 'kl_mc' など）にしてください。"
+        )
+    _require_collection(
+        config.random_episodes,
+        config.random_steps,
+        "random_episodes",
+        "random_steps",
+    )
+    # 2周目があるのに収集量が無いと、1周目の学習が終わってから失敗する。
+    if config.n_rounds > 1:
+        _require_collection(
+            config.collect_episodes,
+            config.collect_steps,
+            "collect_episodes",
+            "collect_steps",
+        )
+
+
+class EpisodeRecorder:
+    """Driver のコールバック。tran の列を、バッファに入れるエピソード辞書にする。
+
+    tran は「時刻 t の観測」と「それを見て出した行動」の組（DreamerV3 の並び）。
+    報酬 reward と is_last は、直前の行動の結果として次の観測に載ってくる。
+    バッファの形は以前と同じで、
+      obs: 観測キーごとのリスト。長さ T+1（やり直し直後の観測が先頭）
+      act: 行動キーごとのリスト。長さ T
+      rew / done: 長さ T。done は is_last（終端でも打ち切りでも真）
+    観測キーは reward / is_* / log/* を除いたもの。
+    """
+
+    def __init__(self, obs_space: dict[str, Space], act_space: dict[str, Space]):
+        self.obs_keys = [k for k in obs_space if is_agent_obs_key(k)]
+        self.act_keys = list(agent_act_space(act_space))
+        self.episode: dict[str, Any] | None = None
+        self.total_reward = 0.0
+        self._pending: dict[str, np.ndarray] | None = None
+
+    def __call__(self, tran: dict[str, Any]) -> None:
+        if tran["is_first"]:
+            self.episode = {
+                "obs": {k: [np.asarray(tran[k]).copy()] for k in self.obs_keys},
+                "act": {k: [] for k in self.act_keys},
+                "rew": [],
+                "done": [],
+            }
+            self.total_reward = 0.0
+        else:
+            assert self.episode is not None and self._pending is not None
+            for k in self.act_keys:
+                self.episode["act"][k].append(np.asarray(self._pending[k], dtype=np.float32))
+            for k in self.obs_keys:
+                self.episode["obs"][k].append(np.asarray(tran[k]).copy())
+            self.episode["rew"].append(float(tran["reward"]))
+            self.episode["done"].append(bool(tran["is_last"]))
+            self.total_reward += float(tran["reward"])
+        self._pending = {k: tran[k] for k in self.act_keys}
+
+
+def initial_carry(env: Env, agent: Agent | None, key: jax.Array) -> dict[str, Any]:
+    """make_policy の方策が持ち回る状態の初期値。"""
+    return {
+        "key": key,
+        # 潜在状態 {"deter", "stoch"}。ランダム収集ではエージェントを呼ばないので None。
+        "state": agent.rssm.initial() if agent is not None else None,
+        # 最初のステップには直前の行動が無い。事後の更新式は行動を受け取るので零ベクトルを置く。
+        "prev_action": jnp.zeros((action_dim(env.act_space),), dtype=jnp.float32),
+    }
+
+
+def make_policy(env: Env, agent: Agent | None, config: Config, random: bool = False):
+    """Driver に渡す方策 policy(carry, obs) -> (carry, acts, outs) を作る。
+
+    行動の出どころは2通り。
+    - random=True、または agent が None: 環境の一様サンプル（env.sample_action）。
+    - それ以外: step_latent_and_action で事後状態と行動を1つの JIT から得る。
+      config.action_mode が "candidate" なら候補列の比較、"policy" / "actor_critic" なら方策ネット。
+      outs には EFE の各項（efe/*）が入る。
+
+    carry の乱数キーは、どちらの枝でも毎ステップ 3 つに割る（以前の収集ループと同じ乱数列）。
+    k_act は行動のサンプル用、k_post は事後分布のサンプル用。
+    """
+    act_space = agent_act_space(env.act_space)
+
+    def policy(carry: dict[str, Any], obs: dict[str, np.ndarray]):
+        key, k_act, k_post = jax.random.split(carry["key"], 3)
+        if random or agent is None:
+            return {**carry, "key": key}, env.sample_action(), {}
+        # is_first はスカラーの jnp.bool_ にして JIT 内で jnp.where 分岐する。Python の bool だと
+        # 先頭とそれ以外で別コンパイルになる。先頭では渡した状態と行動を捨ててゼロから始める。
+        is_first = jnp.bool_(bool(obs["is_first"]))
+        agent_obs = {k: jnp.asarray(v) for k, v in obs.items() if is_agent_obs_key(k)}
+        state, action_jax, outs = step_latent_and_action(
+            agent,
+            carry["state"],
+            carry["prev_action"],
+            agent_obs,
+            k_post,
+            k_act,
+            is_first,
+            config,
+        )
+        # 環境の step は numpy を受け取る。状態はデバイスに残す。
+        action = {k: np.asarray(v) for k, v in action_jax.items()}
+        outs = {k: np.asarray(v) for k, v in outs.items()}
+        # 次の事後更新に渡すため、行動辞書を1本のベクトルにする。
+        prev_action = flatten_action(action_jax, act_space)
+        return {"key": key, "state": state, "prev_action": prev_action}, action, outs
+
+    return policy
 
 
 def collect_episode(
-    env: Point1DEnv,
+    env: Env,
     agent: Agent | None,
     config: Config,
     key: jax.Array,
     random: bool = False,
+    max_steps: int | None = None,
+    callbacks: Sequence[Callable[[dict[str, Any]], None]] = (),
+    policy=None,
 ) -> tuple[dict[str, Any], float, jax.Array]:
     """環境と1エピソード対話し、遷移の辞書と合計報酬を返す。
 
     学習の更新はこの関数の外（バッファからのミニバッチ）で行う。
-    ここがやるのは「観測を受け取り、行動を1つ出し、結果をリストに積む」ことだけ。
+    ここがやるのは「Driver で環境をやり直し、方策で行動を出し、EpisodeRecorder に積む」ことだけ。
 
-    行動の出どころは2通り。
-    - random=True、または agent が None: 環境の一様サンプル。世界モデル学習用の収集。
-    - それ以外: 今の観測を事後状態に畳み込み、select_action で1手選ぶ。
-      config.action_mode が "candidate" なら候補列の比較、"policy" なら方策ネット。
+    方策は make_policy（random と agent で決まる）。policy を渡したときはそれを使う
+    （スクリプト収集や oracle。署名は make_policy と同じで、carry に "key" を持つこと）。
+    callbacks は Driver の on_step に足すコールバック（記録用。logger.RunLogger.on_step など）。
 
-    episode["obs"] は reset 直後の観測を先頭に含むので、長さは行動の数より1大きい。
+    max_steps が None のときは、環境が is_last を返すまで続ける。
+    数を渡したときは、is_last より先でもその歩数で打ち切る。継続する環境では
+    is_last が来ないので、歩数を渡さないとこの関数は戻らない。
+    打ち切ったチャンクの末尾 done は False になり得る。
+
+    episode["obs"] はやり直し直後の観測を先頭に含むので、長さは行動の数より1大きい。
     act / rew / done の長さはステップ数 T。後段の世界モデルは
     「行動前の観測 obs[t]」と「行動後の観測 obs[t+1]」を対にして使う。
     """
-    # reset が返す観測が、このエピソードの obs[0] になる。まだ行動は出していない。
-    obs, info = env.reset()
-    episode = {
-        "obs": {k: [v.copy()] for k, v in obs.items()},
-        "act": {k: [] for k in env.act_space},
-        "rew": [],
-        "done": [],
-    }
-    # 潜在状態 {"deter", "stoch"}。ランダム収集ではエージェントを呼ばないので None。
-    state = agent.rssm.initial() if agent is not None else None
-    # 最初のステップには直前の行動が無い。事後の更新式は行動を受け取るので零ベクトルを置く。
-    prev_action = jnp.zeros((action_dim(env.act_space),), dtype=jnp.float32)
-    done = False
-    total_reward = 0.0
-    # 最初の1回だけ、事後更新は渡された状態を捨てて RSSM のゼロ状態から始める。
-    is_first = True
+    driver = Driver(env)
+    recorder = EpisodeRecorder(env.obs_space, env.act_space)
+    driver.on_step(recorder)
+    for fn in callbacks:
+        driver.on_step(fn)
+    if policy is None:
+        policy = make_policy(env, agent, config, random=random)
+    driver.reset(initial_carry(env, None if random else agent, key))
+    driver(policy, steps=int(max_steps or 0), episodes=1)
+    assert recorder.episode is not None
+    return recorder.episode, recorder.total_reward, driver.carry["key"]
 
-    while not done:
-        # JAX の乱数キーは消費する。k_act は行動のサンプル用、k_post は事後分布のサンプル用。
-        key, k_act, k_post = jax.random.split(key, 3)
-        if random or agent is None:
-            action = env.sample_action()
-            action_jax = {k: jnp.asarray(v) for k, v in action.items()}
-        else:
-            # 直前の行動と今の観測から、RSSM の事後状態を1歩進める。
-            if state is not None:
-                state = get_posterior_state(
-                    agent,
-                    state,
-                    prev_action,
-                    {k: jnp.asarray(v) for k, v in obs.items()},
-                    k_post,
-                    is_first=is_first,
-                )
-            # 候補モードなら EFE 最小の列の先頭、方策モードなら方策分布から1サンプル。
-            action_jax, _ = select_action(agent, state, config, k_act)
-            # 環境の step は numpy を受け取る。
-            action = {k: np.asarray(v) for k, v in action_jax.items()}
 
-        next_obs, reward, done, info = env.step(action)
-        # 積むのは「今出した行動」と「その結果」。観測は結果側（next_obs）を足していく。
-        for k, v in action.items():
-            episode["act"][k].append(np.asarray(v, dtype=np.float32))
-        for k, v in next_obs.items():
-            episode["obs"][k].append(v.copy())
-        episode["rew"].append(float(reward))
-        episode["done"].append(bool(done))
-        total_reward += float(reward)
-        # 次の事後更新に渡すため、行動辞書を1本のベクトルにする。
-        prev_action = flatten_action(action_jax, env.act_space)
-        obs = next_obs
-        is_first = False
+def collect_chunks(
+    env: Env,
+    agent: Agent | None,
+    config: Config,
+    key: jax.Array,
+    *,
+    episodes: int,
+    steps: int,
+    random: bool,
+    episodes_name: str = "episodes",
+    steps_name: str = "steps",
+) -> tuple[list[dict[str, Any]], list[float], jax.Array]:
+    """チャンクを集め、チャンクのリストと各チャンクの合計報酬を返す。
 
-    return episode, total_reward, key
+    episodes が 1 以上のときは、その本数だけエピソードが終わるまで集める。
+    0 のときは steps ステップ集める。done が先に来たチャンクはそこで区切り、
+    残りの歩数は新しいエピソードとして続ける。各チャンクは reset から始まる。
+
+    random=True のときは一様な行動。False のときは step_latent_and_action。
+    行動の中身は select_action と同じで、事後更新とまとめて JIT されている。
+    戻り値の形は、どちらの集め方でも、どの環境でも同じ。
+    """
+    n_episodes, n_steps = _require_collection(
+        episodes, steps, episodes_name, steps_name
+    )
+    if not random and agent is None:
+        raise ValueError("モデルで集めるときは agent が必要です。")
+    chunks: list[dict[str, Any]] = []
+    returns: list[float] = []
+    # random のときは agent に None を渡し、collect_episode は一様サンプルの枝だけを通る。
+    actor = None if random else agent
+    if n_episodes == 0:
+        remaining = n_steps
+        while remaining > 0:
+            key, k_ep = jax.random.split(key)
+            ep, ret, key = collect_episode(
+                env, actor, config, k_ep, random=random, max_steps=remaining
+            )
+            taken = len(ep["rew"])
+            if taken <= 0:
+                raise RuntimeError("ステップを1つも集められませんでした。")
+            chunks.append(ep)
+            returns.append(ret)
+            remaining -= taken
+    else:
+        for _ in range(n_episodes):
+            key, k_ep = jax.random.split(key)
+            ep, ret, key = collect_episode(
+                env, actor, config, k_ep, random=random
+            )
+            chunks.append(ep)
+            returns.append(ret)
+    return chunks, returns, key
+
+
+def collect_random(
+    env: Env,
+    config: Config,
+    key: jax.Array,
+) -> tuple[list[dict[str, Any]], list[float], jax.Array]:
+    """ランダム行動のデータを集め、チャンクのリストと各チャンクの合計報酬を返す。
+
+    random_episodes が 1 以上のときは、その本数だけエピソードが終わるまで集める。
+    0 のときは random_steps ステップ集める。done が先に来たチャンクはそこで区切り、
+    残りの歩数は新しいエピソードとして続ける。各チャンクは reset から始まる。
+    """
+    return collect_chunks(
+        env,
+        None,
+        config,
+        key,
+        episodes=config.random_episodes,
+        steps=config.random_steps,
+        random=True,
+        episodes_name="random_episodes",
+        steps_name="random_steps",
+    )
 
 
 def batch_to_jax(batch: dict[str, Any]) -> dict[str, Any]:
@@ -130,9 +405,13 @@ def batch_to_jax(batch: dict[str, Any]) -> dict[str, Any]:
         "rew": jnp.asarray(batch["rew"]),
         "reset": jnp.asarray(batch["reset"]),
     }
+    if "sid" in batch:
+        # ブートストラップのマスク用の通し番号。uint32 に収まる範囲で回す。
+        out["sid"] = jnp.asarray(np.asarray(batch["sid"]) % (2**32), dtype=jnp.uint32)
     return out
 
 
+@eqx.filter_jit
 def extract_start_states(agent: Agent, batch: dict[str, Any], key: jax.Array):
     """世界モデルの事後から方策学習の開始状態を取る。
 
@@ -143,13 +422,14 @@ def extract_start_states(agent: Agent, batch: dict[str, Any], key: jax.Array):
 
     返した状態には stop_gradient を掛ける。方策の損失から世界モデルの
     重みへ勾配が流れないようにするためである。
+
+    エンコードと observe は毎回同じ形なので JIT する。JIT しないと、呼び出しの
+    たびにグラフを組み直し、Point1D の幅でも1回あたり約1秒かかる。
     """
     obs = batch["obs"]
     act = batch["act"]
     reset = batch["reset"]
     B = batch["rew"].shape[0]
-    T = batch["rew"].shape[1]
-    from active_inference.agent import _actions_to_array, _batch_encode
 
     # 行動の結果として得た観測は obs の2件目以降。先頭は行動前なのでエンコードしない。
     obs_post = {k: v[:, 1:] for k, v in obs.items()}
@@ -173,153 +453,384 @@ def extract_start_states(agent: Agent, batch: dict[str, Any], key: jax.Array):
     return jax.tree.map(jax.lax.stop_gradient, start)
 
 
-def train(config: Config | None = None, discrete: bool = True) -> Agent:
-    """第一段の閉じたループを一度走らせ、学習済みエージェントを返す。
+def _store_episode(buffer, episode: dict[str, Any], replay_mode: str) -> None:
+    """集めた1本をバッファに入れる。stream では1ステップずつ列へ足す。
 
-    discrete=True は行動が「負方向・停止・正方向」の3値。
-    False は同じ力学のまま、行動が速度そのもの（連続値）になる。
+    collect_episode は毎回、環境をやり直した観測から始まる。
+    そのため列に足すとき、その1本の最初のステップだけ is_first を真にする。
+    """
+    if replay_mode != "stream":
+        buffer.add_episode(episode)
+        return
+    obs_keys = list(episode["obs"])
+    act_keys = list(episode["act"])
+    for t, (rew, done) in enumerate(zip(episode["rew"], episode["done"])):
+        buffer.add_step(
+            {k: episode["obs"][k][t] for k in obs_keys},
+            {k: episode["act"][k][t] for k in act_keys},
+            rew,
+            done,
+            t == 0,
+            {k: episode["obs"][k][t + 1] for k in obs_keys},
+        )
+
+
+def _train_on_chunk(
+    agent: Agent,
+    buffer: ReplayBuffer | StreamReplayBuffer,
+    config: Config,
+    taken: int,
+    credit: TrainRatio,
+    wm_step,
+    wm_opt_state,
+    joint_step,
+    pol_opt_state,
+    key: jax.Array,
+    rng: np.random.Generator,
+    done_updates: int,
+    logger=None,
+) -> tuple[Agent, Any, Any, jax.Array, int]:
+    """チャンクを入れたあと、train_ratio が指定する回数だけ更新する。
+
+    系列を切れるようになるまでは回数を進めない。そのステップは比に含めない。
+    方策モードでは joint_step で、同じバッチ・1回の observe から世界モデルと
+    方策をまとめて更新する。候補モードでは世界モデルだけを更新する。
+    """
+    if not buffer.can_sample(config.seq_len):
+        return agent, wm_opt_state, pol_opt_state, key, done_updates
+    n_updates = credit.updates_for(taken)
+    if n_updates <= 0:
+        return agent, wm_opt_state, pol_opt_state, key, done_updates
+    for i in range(n_updates):
+        batch = buffer.sample_paths(config.batch_size, config.seq_len, rng)
+        batch = batch_to_jax(batch)
+        key, k_step = jax.random.split(key)
+        done = done_updates + i + 1
+        if config.action_mode in ("policy", "actor_critic"):
+            # DreamerV3 の train 1 回に対応する。observe は1回。
+            agent, wm_opt_state, pol_opt_state, _loss, metrics = joint_step(
+                agent, wm_opt_state, pol_opt_state, batch, k_step
+            )
+        else:
+            agent, wm_opt_state, _loss, metrics = wm_step(
+                agent, wm_opt_state, batch, k_step
+            )
+        if _should_log_update(done):
+            m = {k: float(v) for k, v in metrics.items()}
+            print(f"  update {done:03d} " + _format_metrics(m))
+            if logger is not None:
+                logger(done, m)
+    return agent, wm_opt_state, pol_opt_state, key, done_updates + n_updates
+
+
+def train(
+    env: Env,
+    config: Config | None = None,
+    agent: Agent | None = None,
+    logger=None,
+    callbacks: Sequence[Callable[[dict[str, Any]], None]] = (),
+) -> Agent:
+    """環境と設定を受け取り、収集と更新を n_rounds 周繰り返す。
+
+    行動は step_latent_and_action。中身は select_action と同じ2モードで、
+    事後更新とまとめて JIT する。random_initial が真のときだけ、1周目を一様サンプルにする。
+    チャンクをバッファに入れるたびに、train_ratio に従って更新する。
+    方策モードでは、同じバッチ・1回の observe で世界モデルと方策を更新し、
+    次のチャンクの行動選択に使う。
+
+    1周目の行動は run.pretrain で変えられる（none: random_initial に従う、random: 一様、
+    scripted: analytic/scripted.py の「良いデータ」）。run.freeze_wm が真なら、2周目以降は
+    集めるだけで世界モデルを更新しない。
+
+    agent を渡したときは Agent.create をせず、その重みから学習を続ける。
+    logger を渡すと、ログを出す更新ごとに logger(更新番号, 指標の辞書) を呼ぶ。
+    callbacks は収集の Driver に足すコールバック（callback(tran) を毎ステップ）。記録に使う。
+    オプティマイザ状態は毎回作り直す（途中の momentum は捨てる）。
+
+    1周目の量は random_episodes / random_steps、
+    2周目以降の量は collect_episodes / collect_steps。
+    環境ごとの次元や離散・連続の切り替えは、この関数には書かない。
     """
     config = config or Config()
-    # 第一段は小さめのネットで十分。
-    # これより下は、1次元環境向けに Config の既定値を上書きしている。
-    # deter は GRU が持つ記憶、stoch は各時刻サンプルする確率的な潜在の次元。
-    config.deter_dim = 64
-    config.stoch_dim = 16
-    config.hidden_dim = 64
-    config.vec_units = 32
-    config.vec_layers = 2
-    config.batch_size = 16
-    # 世界モデルが1回の更新で見る系列の長さ。エピソード長（max_steps=40）より短い。
-    config.seq_len = 20
-    # 行動選択で想像する未来の長さ。候補モードも方策モードもこの値を共有する。
-    config.horizon = 4
-    config.candidate_count = 81  # 3^4 = 81 で離散全列挙
-    config.random_episodes = 30
-    config.wm_epochs = 40
-    config.policy_epochs = 30
-    # 情報利得は、想像した stoch の事前エントロピー。観測をデコードし直す KL は使わない。
-    config.efe_mode = "entropy"
-    # 実用項（予測報酬の符号反転）を主にし、情報利得の寄与は小さくしておく。
-    config.epistemic_weight = 0.01
-    config.action_mode = "candidate"
+    _validate_train_config(config)
 
-    # 数直線上の位置を速度で動かす環境。1ステップの移動は max_speed までなので、
-    # 目標へは複数ステップかかる。エピソードは 40 ステップで打ち切る。
-    env = Point1DEnv(discrete=discrete, max_speed=0.1, max_steps=40, seed=config.seed)
     # JAX の乱数はキーを split して配る。同じキーを二つの用途に使い回さない。
     key = jax.random.PRNGKey(config.seed)
     key, k_agent = jax.random.split(key)
     # 入出力の次元は環境が宣言する obs_space / act_space から決まる。
-    agent = Agent.create(env.obs_space, env.act_space, config, k_agent)
+    # 評価用に段階を分けるときは、学習済みの agent を受け取り直す。
+    if agent is None:
+        agent = Agent.create(env.obs_space, env.act_space, config, k_agent)
 
-    # --- 1. ランダム収集 ---------------------------------------------------
-    # 世界モデルは、自分が選んだ行動ではなく、一様な行動の軌道から先に学ぶ。
-    buffer = ReplayBuffer(capacity=500)
-    print(f"Collecting {config.random_episodes} random episodes...")
-    returns = []
-    for i in range(config.random_episodes):
-        key, k_ep = jax.random.split(key)
-        # agent に None を渡すと、collect_episode はランダム行動の枝だけを通る。
-        ep, ret, key = collect_episode(env, None, config, k_ep, random=True)
-        buffer.add_episode(ep)
-        returns.append(ret)
-    print(f"  mean return: {np.mean(returns):.3f}")
-
-    # --- 2. 世界モデルの学習 -----------------------------------------------
-    # wm_step は world_model_loss（再構成 + 報酬の対数尤度 + 事前と事後の KL）の
-    # 勾配でエージェントを1回更新する。Adam のモーメントは wm_opt_state に別に持つ。
-    wm_opt, wm_step = make_wm_step(config)
+    if config.replay_mode == "stream":
+        buffer = StreamReplayBuffer(capacity=config.stream_capacity)
+    else:
+        buffer = ReplayBuffer(capacity=config.buffer_capacity)
     # Equinox のモジュールには配列でない設定値も入っている。勾配の対象は配列だけ。
-    wm_opt_state = wm_opt.init(eqx.filter(agent, eqx.is_inexact_array))
+    params = eqx.filter(agent, eqx.is_inexact_array)
+    wm_step = None
+    joint_step = None
+    pol_opt_state = None
+    if config.action_mode in ("policy", "actor_critic"):
+        # 方策モードは、世界モデルと方策を同じバッチ・1回の observe で更新する。
+        wm_opt, pol_opt, joint_step = make_joint_step(config)
+        wm_opt_state = wm_opt.init(params)
+        pol_opt_state = pol_opt.init(params)
+    else:
+        # 候補モードは世界モデルだけを更新する。
+        wm_opt, wm_step = make_wm_step(config)
+        wm_opt_state = wm_opt.init(params)
     # ミニバッチを切り出す乱数は numpy。上の JAX キーとは別系統。
     rng = np.random.default_rng(config.seed)
+    credit = TrainRatio(config.train_ratio, config.batch_size * config.seq_len)
+    done_updates = 0
 
-    print(f"Training world model for {config.wm_epochs} epochs...")
-    last_metrics = {}
-    for epoch in range(config.wm_epochs):
-        # バッファ内のエピソードから長さ seq_len の区間を batch_size 本切り出す。
-        batch = buffer.sample_paths(config.batch_size, config.seq_len, rng)
-        batch = batch_to_jax(batch)
-        key, k_step = jax.random.split(key)
-        agent, wm_opt_state, loss, metrics = wm_step(
-            agent, wm_opt_state, batch, k_step
+    pretrain = str(config.run.pretrain)
+    for round_i in range(config.n_rounds):
+        # 1周目と2周目以降で、集める本数（またはステップ数）を別に取る。
+        # 1周目の行動は run.pretrain で決める（none なら random_initial に従う）。
+        policy = None
+        if round_i == 0:
+            episodes = config.random_episodes
+            steps = config.random_steps
+            episodes_name = "random_episodes"
+            steps_name = "random_steps"
+            random = bool(config.random_initial) if pretrain == "none" else pretrain == "random"
+            if pretrain == "scripted":
+                from active_inference.analytic.scripted import make_scripted_policy
+
+                policy = make_scripted_policy(env, int(config.seed))
+        else:
+            episodes = config.collect_episodes
+            steps = config.collect_steps
+            episodes_name = "collect_episodes"
+            steps_name = "collect_steps"
+            random = False
+        # run.freeze_wm: 1周目のあとは集めるだけで更新しない（「パラメータ既知」の近似）。
+        frozen = round_i > 0 and bool(config.run.freeze_wm)
+        if policy is not None:
+            how = "スクリプトで"
+        elif random:
+            how = "ランダムに"
+        elif config.action_mode in ("policy", "actor_critic"):
+            how = "方策で"
+        else:
+            how = "候補で"
+        n_episodes, n_steps = _require_collection(
+            episodes, steps, episodes_name, steps_name
         )
-        last_metrics = {k: float(v) for k, v in metrics.items()}
-        # total = recon（観測の再構成）+ rew（報酬の予測）+ kl（事前と事後のずれ）
-        if (epoch + 1) % 10 == 0 or epoch == 0:
-            print(
-                f"  epoch {epoch+1:03d} "
-                f"total={last_metrics['loss/total']:.4f} "
-                f"recon={last_metrics['loss/recon']:.4f} "
-                f"rew={last_metrics['loss/reward']:.4f} "
-                f"kl={last_metrics['loss/kl']:.4f}"
-            )
+        if n_episodes == 0:
+            amount = f"{n_steps} ステップ"
+        else:
+            amount = f"{n_episodes} エピソード"
+        frozen_note = "（世界モデルは固定）" if frozen else ""
+        print(f"周回 {round_i + 1}/{config.n_rounds}: {how} {amount}集めます{frozen_note}...")
 
-    # 候補モード評価
-    # 方策ネットは使わない。horizon 手先までの行動列を作り、期待自由エネルギーの
-    # 和が最小の列の先頭1手だけを環境で実行する。離散行動のときは 3^4 = 81 本を
-    # 全列挙し、連続行動のときは行動範囲から 81 本をサンプルする。
-    # ここで集めた軌道もバッファへ足し、次の方策学習の材料にする。
-    print("Evaluating candidate planner...")
-    config.action_mode = "candidate"
-    cand_returns = []
-    for i in range(10):
-        key, k_ep = jax.random.split(key)
-        ep, ret, key = collect_episode(env, agent, config, k_ep, random=False)
-        cand_returns.append(ret)
-        buffer.add_episode(ep)
-    print(f"  candidate mean return: {np.mean(cand_returns):.3f}")
+        returns: list[float] = []
+        # collect_chunks と同じ区切り。学習をチャンクのあいだに挟むため、ここでは1本ずつ進める。
+        if n_episodes == 0:
+            remaining = n_steps
+            while remaining > 0:
+                key, k_ep = jax.random.split(key)
+                actor = None if random else agent
+                ep, ret, key = collect_episode(
+                    env, actor, config, k_ep, random=random, max_steps=remaining,
+                    callbacks=callbacks, policy=policy,
+                )
+                taken = len(ep["rew"])
+                if taken <= 0:
+                    raise RuntimeError("ステップを1つも集められませんでした。")
+                _store_episode(buffer, ep, config.replay_mode)
+                returns.append(ret)
+                if frozen:
+                    remaining -= taken
+                    continue
+                agent, wm_opt_state, pol_opt_state, key, done_updates = _train_on_chunk(
+                    agent,
+                    buffer,
+                    config,
+                    taken,
+                    credit,
+                    wm_step,
+                    wm_opt_state,
+                    joint_step,
+                    pol_opt_state,
+                    key,
+                    rng,
+                    done_updates,
+                    logger,
+                )
+                remaining -= taken
+        else:
+            for _ in range(n_episodes):
+                key, k_ep = jax.random.split(key)
+                actor = None if random else agent
+                ep, ret, key = collect_episode(
+                    env, actor, config, k_ep, random=random, callbacks=callbacks, policy=policy
+                )
+                taken = len(ep["rew"])
+                if taken <= 0:
+                    raise RuntimeError("ステップを1つも集められませんでした。")
+                _store_episode(buffer, ep, config.replay_mode)
+                returns.append(ret)
+                if frozen:
+                    continue
+                agent, wm_opt_state, pol_opt_state, key, done_updates = _train_on_chunk(
+                    agent,
+                    buffer,
+                    config,
+                    taken,
+                    credit,
+                    wm_step,
+                    wm_opt_state,
+                    joint_step,
+                    pol_opt_state,
+                    key,
+                    rng,
+                    done_updates,
+                    logger,
+                )
+        print(f"  mean return: {float(np.mean(returns)):.3f}")
+        print(f"  累計の更新: {done_updates} 回")
 
-    # 方策モード学習
-    print(f"Training policy for {config.policy_epochs} epochs...")
-    config.action_mode = "policy"
-    # 学習中の efe は entropy（重い KL は使わない）
-    config.efe_mode = "entropy"
-    # pol_step は方策ネットだけを更新する。世界モデル側のパラメータには勾配を流さない。
-    pol_opt, pol_step = make_policy_step(config)
-    pol_opt_state = pol_opt.init(eqx.filter(agent, eqx.is_inexact_array))
-    for epoch in range(config.policy_epochs):
-        batch = buffer.sample_paths(config.batch_size, config.seq_len, rng)
-        batch = batch_to_jax(batch)
-        key, k_state, k_step = jax.random.split(key, 3)
-        # 系列を世界モデルで通し、末尾の事後状態を想像の開始点にする。
-        starts = extract_start_states(agent, batch, k_state)
-        agent, pol_opt_state, loss, metrics = pol_step(
-            agent, pol_opt_state, starts, k_step
+    if config.train_ratio > 0 and not buffer.can_sample(config.seq_len):
+        raise RuntimeError(
+            f"長さ {config.seq_len} 以上のチャンクが無く、学習できません。"
         )
-        if (epoch + 1) % 10 == 0 or epoch == 0:
-            print(
-                f"  epoch {epoch+1:03d} "
-                f"loss={float(metrics['policy/loss']):.4f} "
-                f"efe={float(metrics['policy/efe']):.4f}"
-            )
-
-    # 方策モード評価。collect_episode は候補モードと同じ関数で、
-    # action_mode が "policy" なので select_action が方策ネットから行動を引く。
-    print("Evaluating policy mode...")
-    config.action_mode = "policy"
-    pol_returns = []
-    for i in range(10):
-        key, k_ep = jax.random.split(key)
-        ep, ret, key = collect_episode(env, agent, config, k_ep, random=False)
-        pol_returns.append(ret)
-    print(f"  policy mean return: {np.mean(pol_returns):.3f}")
-    print(f"  random mean return: {np.mean(returns):.3f}")
     return agent
 
 
-def main():
-    """コマンドラインから train を起動する。
+def make_env(config: Config):
+    """config.env から環境を作る。CLI（main）が使う。"""
+    e = config.env
+    max_steps = int(e.max_steps) if int(e.max_steps) > 0 else None
+    if e.name == "point1d":
+        from active_inference.envs.point1d import Point1DEnv
 
-    既定は離散の3値行動。--continuous を付けると、行動が速度の連続値になる。
-    どちらの場合も train() の5段階は同じ順序で走る。
+        kwargs = dict(discrete=bool(e.discrete), max_speed=float(e.max_speed), seed=config.seed)
+        if max_steps is not None:
+            kwargs["max_steps"] = max_steps
+        return Point1DEnv(**kwargs)
+    if e.name == "point1d_image":
+        from active_inference.envs.point1d_image import Point1DImageEnv
+
+        kwargs = dict(
+            image_size=int(e.image_size),
+            discrete=bool(e.discrete),
+            max_speed=float(e.max_speed),
+            seed=config.seed,
+        )
+        if max_steps is not None:
+            kwargs["max_steps"] = max_steps
+        return Point1DImageEnv(**kwargs)
+    if e.name == "info_grid":
+        from active_inference.envs.info_grid import InfoGridEnv
+
+        return InfoGridEnv(mode=e.mode, seed=config.seed, max_steps=max_steps)
+    extra = {} if max_steps is None else {"max_steps": max_steps}
+    if e.name == "tmaze":
+        from active_inference.envs.tmaze import TMaze
+
+        return TMaze(**dict(e.tmaze), seed=config.seed, **extra)
+    if e.name == "bandit":
+        from active_inference.envs.bandit import GaussianBandit
+
+        b = dict(e.bandit)
+        b["means"], b["stds"] = list(b["means"]), list(b["stds"])
+        return GaussianBandit(**b, seed=config.seed)
+    if e.name == "nav2d":
+        from active_inference.envs.nav2d import Nav2D
+
+        n = dict(e.nav2d)
+        start = None if n.pop("random_start") else tuple(n.pop("start"))
+        n.pop("start", None)
+        return Nav2D(**{**n, "goal": tuple(n["goal"]), "start": start}, seed=config.seed, **extra)
+    if e.name == "mountain_car":
+        from active_inference.envs.mountain_car import MountainCar
+
+        return MountainCar(reward=e.mountain_car.reward, seed=config.seed, **extra)
+    raise ValueError(f"未知の env.name: {e.name}")
+
+
+def evaluate(
+    env: Env,
+    agent: Agent,
+    config: Config,
+    n_episodes: int,
+    key: jax.Array,
+    callbacks: Sequence[Callable[[dict[str, Any]], None]] = (),
+) -> list[float]:
+    """更新せずに n_episodes 本回し、各エピソードの合計報酬を返す。行動は収集と同じ make_policy。"""
+    returns = []
+    for _ in range(n_episodes):
+        key, k_ep = jax.random.split(key)
+        _, ret, _ = collect_episode(env, agent, config, k_ep, callbacks=callbacks)
+        returns.append(ret)
+    return returns
+
+
+def main(argv=None) -> None:
+    """DreamerV3 と同じ書き方で起動する。
+
+        python -m active_inference.train --configs max_discrete info_grid --efe.param_ig bald_cat \
+            --logdir /workspace/logs/efe_bench/xxx
+
+    defaults に --configs のブロックを順に重ね、残りの --key value で上書きする（config.py）。
+    logdir を指定すると、実行時の設定を logdir/config.yaml に書き、記録を logdir に出す
+    （metrics.jsonl、scores.jsonl、scope/。logger.py を参照）。標準出力には logger.filter に合うキーを出す。
+    run.eval_episodes が 1 以上なら、学習のあと更新なしでその本数を回し、eval_episode/ として記録する。
+
+    run.agent が oracle なら、深層モデルの代わりに解析的な正解エージェント（analytic/oracle）を、
+    モデルが集めるのと同じエピソード数（random_episodes + collect_episodes × (n_rounds − 1)）だけ回す。
+    run.shadow_oracle が真なら、モデルの軌道を oracle にも見せ、oracle/*_first を並べて記録する。
     """
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--continuous", action="store_true")
-    parser.add_argument("--seed", type=int, default=0)
-    args = parser.parse_args()
-    config = Config(seed=args.seed)
-    train(config, discrete=not args.continuous)
+    from pathlib import Path
+
+    from active_inference.config import parse_args
+    from active_inference.logger import RunLogger, make_logger
+
+    config = parse_args(argv)
+    print(config)
+    if config.logdir:
+        logdir = Path(config.logdir)
+        logdir.mkdir(parents=True, exist_ok=True)
+        config.save(str(logdir / "config.yaml"))
+
+    env = make_env(config)
+    rec = RunLogger(make_logger(config), env, config)
+    n_eval = int(config.run.eval_episodes)
+    try:
+        if config.run.agent == "oracle":
+            from active_inference.analytic.oracle import run_oracle
+
+            n_train = oracle_episode_budget(config)
+            print(f"oracle で {n_train} エピソード回します...")
+            oracle = run_oracle(env, config, n_train, callbacks=[rec.on_step])
+            if n_eval > 0:
+                rec.set_mode("eval")
+                run_oracle(env, config.update(seed=config.seed + 1), n_eval, [rec.on_step], oracle)
+            return
+        callbacks = [rec.on_step]
+        if config.run.shadow_oracle:
+            from active_inference.analytic.oracle import make_oracle
+
+            # oracle の書き足した oracle/*_first を rec が記録するよう、rec より前に置く。
+            callbacks.insert(0, make_oracle(env, config).shadow_step)
+        agent = train(env, config, logger=rec.train_metrics, callbacks=callbacks)
+        if n_eval > 0:
+            rec.set_mode("eval")
+            evaluate(
+                env, agent, config, n_eval, jax.random.PRNGKey(config.seed + 1), callbacks=callbacks,
+            )
+    finally:
+        rec.close()
+
+
+def oracle_episode_budget(config: Config) -> int:
+    """oracle に回させるエピソード数。モデルが集めるのと同じ本数にする（エピソード数で指定したときだけ）。"""
+    if int(config.random_steps) > 0 or int(config.collect_steps) > 0:
+        raise ValueError("run.agent=oracle は random_episodes / collect_episodes で量を指定してください。")
+    return int(config.random_episodes) + int(config.collect_episodes) * (int(config.n_rounds) - 1)
 
 
 if __name__ == "__main__":
