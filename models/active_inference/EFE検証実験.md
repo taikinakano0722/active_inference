@@ -831,6 +831,80 @@ CUDA_VISIBLE_DEVICES=1 python -m active_inference.experiments.param_ig_floor --s
     --grid ensemble.anchor_scale=0.1,1,10
 ```
 
+### 報酬を当てる計器（2026-12-11）
+
+ラプラス近似の計器と、他の計器の報酬版。どれも既定では無効（`efe.param_ig` を選んだときだけ）。
+
+| キー | 既定 | 意味 |
+|---|---|---|
+| `efe.param_ig: laplace` | — | 報酬のベイズ線形回帰（最終層のラプラス近似）。IG = ½ log1p(φᵀΣφ/σ²)。`replay_mode: stream`・`action_mode: candidate` 専用 |
+| `laplace.features` | input | input: φ = [x, 1]（x は計器の入力 [h, z, a]）。head: 報酬を当てる MLP の最後の隠れ層（neural-linear） |
+| `laplace.prior_var` | 1.0 | 事前の予測分散。s² = prior_var / mean‖φ‖² |
+| `laplace.noise` | 0.0 | σ²。0 なら自動（エビデンス近似） |
+| `laplace.inputs` / `units` / `layers` / `feat_dim` | feat / 64 / 2 / 32 | 入力（feat = [h, z, a]、deter = [h, a]）と head の MLP の形 |
+| `efe.param_ig: gauss_ig` | — | ½ Σ log1p(Var_k(μ_k)/mean_k σ_k²)（opax の 1/2）。報酬を当てる計器と組で使う |
+| `ensemble.target` | stoch | reward にすると、アンサンブル・MC Dropout が報酬（1 次元のガウス）を当てる |
+| `efe.prag_source` | decoder | instrument: 実用項を計器の予測平均にする（laplace か `ensemble.target: reward` が要る） |
+| `run.log_ig_pairs` | False | 毎歩の（腕、モデルの param_ig_first、oracle の param_ig_first）を `logdir/ig_pairs.csv` に書く（較正の集計用。shadow_oracle と組で使う） |
+
+プリセット: `laplace`、`laplace_head`、`ens_reward`（gauss_ig）、`drop_reward`。
+
+比較の手順（腕 20 本。調整は seed 100〜104、最終は seed 0〜9。`--gpus` でモデルの run に GPU を順番に割り当てる）:
+
+```bash
+python -m active_inference.experiments.efe_sweep --sweep ig_tune_inst --agent model --seeds 100 101 102 103 104 --jobs 6 --gpus 1 2 3
+python -m active_inference.experiments.ig_compare --sweep ig_tune_inst --select inst     # → results/ig_compare/selected_inst.json
+python -m active_inference.experiments.efe_sweep --sweep ig_tune_weight --agent model --seeds 100 101 102 103 104 --jobs 6 --gpus 1 2 3
+python -m active_inference.experiments.ig_compare --sweep ig_tune_weight --select final  # → results/ig_compare/selected_final.json
+python -m active_inference.experiments.efe_sweep --sweep ig_final --agent both --seeds 0 1 2 3 4 5 6 7 8 9 --jobs 6 --gpus 1 2 3
+python -m active_inference.experiments.ig_compare --sweep ig_final
+# 実用項を計器の平均にした条件の対照（パラメータの項を 0）。ig_final と並べて集計する
+python -m active_inference.experiments.efe_sweep --sweep ig_ablate --agent model --seeds $(seq 0 19) --jobs 6 --gpus 1 2 3
+python -m active_inference.experiments.ig_compare --sweep ig_final --extra ig_ablate
+```
+
+結果（[reports/2026-12-11_param_ig_laplace](reports/2026-12-11_param_ig_laplace/README.md)）: 較正はラプラスが最良。regret を下げたのは `efe.prag_source: instrument`（実用項を計器の平均に）で、パラメータの項ではなかった。
+
+`efe_sweep` は run ごとに CPU スレッドを 2 に絞る（6 並列でのスレッドの取り合い対策）。途中で止めた run は `.running` が残るので、次の実行でやり直される。
+
+### パラメータの項が効くかを確かめる設定（2026-12-11）
+
+どれも独立したキーとプリセットで、自由に組み合わせられる。既定では無効で、今までの結果と同じ。
+
+| キー | 既定 | 意味 |
+|---|---|---|
+| `run.pretrain: arms` | — | 1 周目に `run.pretrain_arms` の腕だけを同じ回数ずつ引く（シャッフルした総当たり。バンディット専用）。量は `random_episodes` / `random_steps` |
+| `run.pretrain_arms` | "" | 腕の番号のカンマ区切り（例 `"0,1,2,12"`） |
+| oracle の 1 周目 | — | `run.pretrain` が none 以外なら、oracle（`run.agent=oracle`）も同じ方策で 1 周目を集め、見るだけで信念を更新してから行動する（`run_oracle_schedule`）。量は歩数でも指定できる |
+| `efe.prag_source: laplace` | — | param_ig が何でも、実用項のためだけにラプラスの事後を作り、その平均を実用項にする。`oracle_count` と組める（`CombinedParamSource`） |
+| `laplace.refit_every` | 0 | リプレイ全体からの作り直しを、この歩数ごとにする（0 はチャンクごと） |
+| `run.log_steps` | False | 毎歩の行動を `steps.csv`（step, episode, mode, actor, arm, regret, model_param_ig, oracle_param_ig）に書く。oracle の run でも書く。`run.log_ig_pairs` は旧名 |
+| `run.log_arm_values` | False | 各周の終わりに、エピソード先頭の状態での各腕の実用項とパラメータの項を `arm_values.csv` に書く |
+
+プリセット:
+- `bandit_one`：1 回で終わるバンディット。量は歩数で、合計 2920 回。
+- `pretrain_subset`：腕 20 本のうち 0〜8 と 12 だけを各 10 回引く。
+
+組み合わせの例:
+- `--configs bandit bandit_many bandit_one pretrain_subset`：1 回版 ＋ 腕の限定
+- `--env.bandit.length 3 --horizon 3`：3 回のエピソードを 3 歩先まで計画
+
+```bash
+# 3 つの版（len20_subset / len1_random / len1_subset）× 条件。--match で版や条件を絞る
+python -m active_inference.experiments.efe_sweep --sweep ig_explore --agent both --seeds $(seq 0 19) --jobs 6 --gpus 1 2 3
+python -m active_inference.experiments.ig_compare --sweep ig_explore --group variant --base prag_lap --metric regret_post
+```
+
+`ig_compare` のオプション:
+- `--base`：差を取る基準の条件
+- `--metric regret_post`：1 周目の歩を除いた regret で比べる
+- `--group variant`：版ごとに図を分ける
+
+探索の指標:
+- `unseen_tried`：1 周目に引かなかった腕のうち、試した本数
+- `first_best`：最良の腕を初めて引くまでの歩数
+- `pred_gap`：1 周目の終わりの予測報酬の、未試行の腕と試した腕の差
+
 ---
 
 ## 8. 今回の変更で既存の実験に及ぶこと

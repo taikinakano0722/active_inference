@@ -7,7 +7,13 @@
   4. 状態の情報利得: efe/state_ig.py の推定器
 
 部品は agent から属性で取る（rssm, encoder, obs_decoder, reward_decoder, ensemble,
-embed_head, latent_kl_head）。使わない部品は None でよい。
+embed_head, latent_kl_head, laplace_head）。使わない部品は None でよい。計器の外から渡す値
+（oracle_count の表、laplace の事後）は parts.param_aux（agent._PartsWithAux）にある。
+
+efe.prag_source=instrument のときは、実用項を (s_t, a_t) からの計器の予測平均にする
+（laplace は事後平均 mᵀφ、報酬を当てるアンサンブルはメンバーの平均）。z' のサンプルを通らないので揺れない。
+efe.prag_source=laplace のときは、param_ig が何でも、実用項をラプラスの事後平均にする
+（実用項のためだけに事後を作る。例: param_ig=oracle_count と組んで「揺れない実用項 ＋ 正解の情報利得」）。
 """
 
 from __future__ import annotations
@@ -20,6 +26,7 @@ import jax
 import jax.numpy as jnp
 
 from . import state_ig as sig
+from ..components.laplace import laplace_features, laplace_ig, laplace_mean
 from .names import resolve_state_ig
 from .param_ig import param_ig_from_prediction
 from .terms import EFETerms, combine
@@ -39,6 +46,8 @@ class EFESettings:
     opax_log: bool = True
     opax_aleatoric: bool = True
     prag_samples: int = 1
+    prag_source: str = "decoder"
+    laplace_inputs: str = "feat"
 
     @classmethod
     def from_config(cls, config: Any) -> "EFESettings":
@@ -57,6 +66,8 @@ class EFESettings:
             opax_log=bool(_get(efe, "opax_log", True)),
             opax_aleatoric=bool(_get(efe, "opax_aleatoric", True)),
             prag_samples=int(_get(efe, "prag_samples", 1)),
+            prag_source=str(_get(efe, "prag_source", "decoder")),
+            laplace_inputs=str(_get(_get(config, "laplace", None), "inputs", "feat")),
         )
 
     def g(self, terms: EFETerms) -> jnp.ndarray:
@@ -76,18 +87,41 @@ def _part(parts, name):
     return getattr(parts, name, None)
 
 
+def _param_aux(parts, kind: str, need: str) -> dict:
+    aux = _part(parts, "param_aux")
+    if aux is None or need not in aux:
+        raise ValueError(
+            f"efe.param_ig={kind} には param_aux[{need!r}] が要ります"
+            "（train.py が efe/param_source.py の aux() から渡します）。"
+        )
+    return aux
+
+
+def _laplace_phi(parts, state: dict, action: jnp.ndarray, settings: EFESettings) -> jnp.ndarray:
+    head = _part(parts, "laplace_head")
+    inputs = head.inputs if head is not None else settings.laplace_inputs
+    return laplace_features(head, ensemble_input(parts.rssm, state, action, inputs))
+
+
+def _ig_kind(settings: EFESettings, ensemble) -> str:
+    """MC Dropout は報酬を当てるときだけ gauss_ig（他の計器の報酬版と同じ単位）。stoch 版は今までどおり。"""
+    if settings.param_ig == "mc_dropout" and getattr(ensemble, "target", "stoch") == "reward":
+        return "gauss_ig"
+    return settings.param_ig
+
+
 def param_ig_step(parts, state: dict, action: jnp.ndarray, settings: EFESettings, key: jax.Array) -> jnp.ndarray:
-    """遷移 (s_t, a_t) → z_{t+1} についての、パラメータの情報利得。"""
+    """遷移 (s_t, a_t) → z_{t+1}（報酬を当てる計器なら r_{t+1}）についての、パラメータの情報利得。"""
     if settings.param_ig == "none":
         return jnp.float32(0.0)
     if settings.param_ig == "oracle_count":
         # 行動ごとの正解の値の表 (A,)（analytic/param_table.py）。計画の中での縮みは入れない。
-        table = _part(parts, "param_table")
-        if table is None:
-            raise ValueError(
-                "efe.param_ig=oracle_count には param_table が要ります（train.py が OracleParamTable から渡します）。"
-            )
+        table = _param_aux(parts, "oracle_count", "table")["table"]
         return jnp.dot(action.astype(jnp.float32).reshape(-1), table.astype(jnp.float32))
+    if settings.param_ig == "laplace":
+        # ベイズ線形回帰の事後（components/laplace.py）。計画の中での縮みは入れない。
+        post = _param_aux(parts, "laplace", "cov")
+        return laplace_ig(_laplace_phi(parts, state, action, settings), post)
     ensemble = _part(parts, "ensemble")
     if ensemble is None:
         raise ValueError(
@@ -97,13 +131,25 @@ def param_ig_step(parts, state: dict, action: jnp.ndarray, settings: EFESettings
     x = ensemble_input(parts.rssm, state, action, ensemble.inputs)
     pred = ensemble.predict(x, k_pred)
     return param_ig_from_prediction(
-        settings.param_ig,
+        _ig_kind(settings, ensemble),
         pred,
         k_ig,
         bald_samples=settings.bald_samples,
         opax_log=settings.opax_log,
         opax_aleatoric=settings.opax_aleatoric,
     )
+
+
+def instrument_reward_mean(parts, state: dict, action: jnp.ndarray, settings: EFESettings, key: jax.Array) -> jnp.ndarray:
+    """(s_t, a_t) からの計器の報酬の予測平均（efe.prag_source=instrument か laplace）。"""
+    if settings.param_ig == "laplace" or settings.prag_source == "laplace":
+        post = _param_aux(parts, "laplace", "mean")
+        return laplace_mean(_laplace_phi(parts, state, action, settings), post)
+    ensemble = _part(parts, "ensemble")
+    if ensemble is None or getattr(ensemble, "target", "stoch") != "reward":
+        raise ValueError("efe.prag_source=instrument には laplace か、報酬を当てる計器（ensemble.target=reward）が要ります。")
+    pred = ensemble.predict(ensemble_input(parts.rssm, state, action, ensemble.inputs), key)
+    return jnp.mean(pred["mean"][:, 0])
 
 
 def ensemble_input(rssm, state: dict, action: jnp.ndarray, inputs: str = "feat") -> jnp.ndarray:
@@ -162,7 +208,9 @@ def imagine_step(parts, state: dict, action: jnp.ndarray, settings: EFESettings,
     param = param_ig_step(parts, state, action, settings, k_param)
     next_state, prior = parts.rssm.prior(state, action, k_prior)
     feat = parts.rssm.feature(next_state)
-    if settings.w_prag:
+    if settings.w_prag and settings.prag_source in ("instrument", "laplace"):
+        prag = instrument_reward_mean(parts, state, action, settings, jax.random.fold_in(key, 4))
+    elif settings.w_prag:
         prag = parts.reward_decoder(feat).mean()
         if settings.prag_samples > 1:
             prag = (prag + _extra_prag(parts, next_state, prior, settings.prag_samples - 1, key)) / settings.prag_samples

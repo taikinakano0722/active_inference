@@ -15,7 +15,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from active_inference.agent import Agent, _PartsWithTable, step_latent_and_action
+from active_inference.agent import Agent, _PartsWithAux, step_latent_and_action
 from active_inference.analytic.oracle import make_oracle
 from active_inference.analytic.param_table import OracleParamTable
 from active_inference.components.ensemble import EnsembleHead
@@ -88,11 +88,11 @@ def test_oracle_count_reads_table_and_needs_it():
     assert agent.ensemble is None  # 計器は作らない
     settings = EFESettings.from_config(cfg)
     table = jnp.arange(env.k, dtype=jnp.float32) * 0.1
-    parts = _PartsWithTable(agent, table)
+    parts = _PartsWithAux(agent, {"table": table})
     for a in range(env.k):
         _, terms = imagine_step(parts, agent.rssm.initial(), jax.nn.one_hot(a, env.k), settings, jax.random.PRNGKey(0))
         assert float(terms.param_ig) == pytest.approx(0.1 * a)
-    with pytest.raises(ValueError, match="param_table"):
+    with pytest.raises(ValueError, match="param_aux"):
         imagine_step(agent, agent.rssm.initial(), jax.nn.one_hot(0, env.k), settings, jax.random.PRNGKey(0))
 
 

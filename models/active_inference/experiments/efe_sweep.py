@@ -10,7 +10,7 @@ run ごとに logdir を分けて順に（--jobs で並列に）起動するだ�
 出力  <root>/<sweep>/<run>/  （config.yaml、metrics.jsonl、scores.jsonl、scope/）
       <root>/<sweep>/runs.jsonl  （run ごとの条件。efe_plot.py が読む）
 scope_viewer の basedir は <root>（実験 = sweep、run = 条件）。
-すでに scores.jsonl がある run は飛ばす（--force でやり直す。やり直す run のフォルダは消してから回す）。
+すでに scores.jsonl があり、.running（実行中の印。正常終了で消す）が無い run は飛ばす（--force でやり直す。やり直す run のフォルダは消してから回す）。
 
 スイープ（実装したい環境.md の章）
   sigma_cue   1 章。手がかりの σ を変え、手がかり訪問率が下がるか。状態の項と、曖昧さ抜き（バグ）
@@ -24,6 +24,17 @@ scope_viewer の basedir は <root>（実験 = sweep、run = 条件）。
   ig_value    パラメータ情報利得の上限の確認（reports/2026-12-10_param_ig_value）。バンディットで、
               実用項の 1 サンプル / 16 サンプル平均、正解の値（oracle_count）、計器（rpf）を比べる
   ig_many     同じ比較を 20 本の腕（bandit_many）で。ランダムは 40 回だけで、探索の余地が残る。rpf_boot も足す
+  ig_tune_inst / ig_tune_weight / ig_final
+              報酬を当てる計器（laplace、アンサンブル・MC Dropout の報酬版）と z' 版のアンサンブルを、
+              ハイパーパラメータを合わせて比べる（reports/2026-12-11_param_ig_laplace）。腕 20 本だけ。
+                ig_tune_inst    計器の設定の格子（param_weight=1、prag_source=decoder）。seed は調整用（100〜104）
+                ig_tune_weight  計器ごとの最良の設定で、param_weight と prag_source を振る
+                ig_final        選んだ設定で最終比較（seed 0〜9。決めておいた規則で 10〜19 を足した）
+  ig_explore  パラメータの項が効くかを確かめる（reports/2026-12-11_param_ig_explore）。環境の 3 版
+              （len20_subset、len1_random、len1_subset。IG_ENV_VARIANTS）× 8 条件。--match で版や条件を絞れる
+                ig_ablate       実用項を計器の平均にした条件で、パラメータの項を 0 にした対照（--root の
+                                ig_final と seed を合わせ、ig_compare --sweep ig_final --extra ig_ablate で並べる）
+              前の段で選んだ設定は ig_compare --select が results/ig_compare/selected_*.json に書き、次の段が読む。
 """
 
 from __future__ import annotations
@@ -42,6 +53,7 @@ from typing import Any
 
 MODELS_DIR = Path(__file__).resolve().parents[2]
 DEFAULT_ROOT = "/workspace/logs/efe_bench"
+SELECTED_DIR = Path(__file__).resolve().parents[1] / "results" / "ig_compare"
 
 
 @dataclass
@@ -103,7 +115,10 @@ def build(sweep: str, agent: str, seeds: list[int], data: list[str]) -> list[Run
             for d in datas if ag == "model" else ("self",):
                 o = dict(overrides)
                 if ag == "model":
-                    o["run.pretrain"] = "scripted" if d == "scripted" else "none"
+                    if d == "self":
+                        o.setdefault("run.pretrain", "none")  # 条件が pretrain を指定していれば（arms など）それを使う
+                    else:
+                        o["run.pretrain"] = "scripted"
                     if d == "scripted_frozen":
                         o["run.pretrain"], o["run.freeze_wm"] = "scripted", True
                     if configs[0] != "mountain_car":  # oracle のある環境では、同じ軌道の oracle/* も記録
@@ -197,6 +212,20 @@ def build(sweep: str, agent: str, seeds: list[int], data: list[str]) -> list[Run
         if "model" in _agents(agent):
             for cond, (extra, w) in conds.items():
                 add(cond, "model", [*envs, *extra], w, {"cond": cond}, data)
+    elif sweep == "ig_explore":
+        for cond, configs, over, tags in ig_explore_conditions():
+            ag = "oracle" if "oracle_agent" in cond else "model"
+            if ag not in _agents(agent):
+                continue
+            tags = {**tags, "configs": configs, "overrides": over}
+            add(cond, ag, ["bandit", "bandit_many", *configs], over, tags, data)
+    elif sweep in ("ig_tune_inst", "ig_tune_weight", "ig_final", "ig_ablate"):
+        for cond, configs, over, tags in ig_conditions(sweep):
+            ag = "oracle" if cond.startswith("oracle_agent") else "model"
+            if ag not in _agents(agent):
+                continue
+            tags = {"cond": tags.pop("family", cond), **tags, "configs": configs, "overrides": over}
+            add(cond, ag, ["bandit", "bandit_many", *configs], over, tags, data)
     elif sweep == "mountain_car":
         for h in (1, 5, 10, 20):
             for cond in ("prag", "state"):
@@ -207,12 +236,148 @@ def build(sweep: str, agent: str, seeds: list[int], data: list[str]) -> list[Run
     return runs
 
 
-SWEEPS = ("sigma_cue", "gamma", "tv", "bandit", "nav2d", "conditions", "beta", "mountain_car", "rpf", "rpf_tmaze", "ig_value", "ig_many")
+SWEEPS = ("sigma_cue", "gamma", "tv", "bandit", "nav2d", "conditions", "beta", "mountain_car", "rpf", "rpf_tmaze", "ig_value",
+          "ig_many", "ig_tune_inst", "ig_tune_weight", "ig_final", "ig_ablate", "ig_explore")
+
+# --- 報酬を当てる計器の比較（ig_tune_inst / ig_tune_weight / ig_final） ---
+
+# 全条件に共通: 実用項 16 サンプル、パラメータの項だけ（状態の項なし）、毎歩の較正の記録。
+IG_COMMON = {**TERM_SETS["param"], "efe.prag_samples": 16, "run.log_ig_pairs": True}
+# 計器の族 → 調整 1 の格子。値は (名前, configs.yaml のプリセット, 上書き)。
+IG_FAMILIES = ("laplace", "ens_reward", "drop_reward", "ens_z")
 
 
-def launch(run: Run, root: Path, extra: list[str], force: bool, dry_run: bool) -> tuple[str, int]:
+def _num(v: float) -> str:
+    return f"{v:g}"
+
+
+def ig_inst_grid() -> dict[str, list[tuple[str, list[str], dict[str, Any]]]]:
+    grid: dict[str, list] = {f: [] for f in IG_FAMILIES}
+    for feat in ("input", "head"):
+        for pv in (0.25, 1.0, 4.0):
+            for noise in (0.0, 0.25):
+                grid["laplace"].append((
+                    f"lap_{feat}_pv{_num(pv)}_n{_num(noise)}", [],
+                    {"efe.param_ig": "laplace", "laplace.features": feat, "laplace.prior_var": pv, "laplace.noise": noise},
+                ))
+    for ps in (0.0, 0.3, 1.0, 3.0):
+        for keep in (1.0, 0.5):
+            grid["ens_reward"].append((
+                f"ensr_ps{_num(ps)}_k{_num(keep)}", [],
+                {"efe.param_ig": "gauss_ig", "ensemble.target": "reward", "ensemble.prior_scale": ps,
+                 "ensemble.bootstrap_keep": keep},
+            ))
+    for rate in (0.05, 0.1, 0.2):
+        grid["drop_reward"].append((
+            f"dropr_r{_num(rate)}", [],
+            {"efe.param_ig": "mc_dropout", "ensemble.target": "reward", "ensemble.dropout": rate},
+        ))
+    for ps in (1.0, 3.0, 10.0):
+        for keep in (1.0, 0.5):
+            grid["ens_z"].append((
+                f"ensz_ps{_num(ps)}_k{_num(keep)}", [],
+                {"efe.param_ig": "bald_cat", "ensemble.prior_scale": ps, "ensemble.bootstrap_keep": keep},
+            ))
+    return grid
+
+
+# --- パラメータの項が効くかを確かめる（ig_explore、reports/2026-12-11_param_ig_explore） ---
+
+# 環境の版 → (プリセット, 上書き)。pretrain は efe_sweep の add が "none" を入れないよう上書きにも書く。
+IG_ENV_VARIANTS: dict[str, tuple[list[str], dict[str, Any]]] = {
+    "len20_subset": (["pretrain_subset"], {"run.pretrain": "arms"}),
+    "len1_random": (["bandit_one"], {}),
+    "len1_subset": (["bandit_one", "pretrain_subset"], {"run.pretrain": "arms"}),
+}
+
+
+def ig_explore_conditions() -> list[tuple[str, list[str], dict[str, Any], dict[str, Any]]]:
+    """版 × 条件。条件の中身は計画（plans/…）の表のとおり。ラプラスと ens_z の設定は selected_final.json。"""
+    sel = load_selected("final")
+    lap = {k: v for k, v in sel["laplace"]["overrides"].items() if k.startswith("laplace.")}
+    log = {"run.log_steps": True, "run.log_arm_values": True}
+    prag = {**TERM_SETS["prag"], "efe.prag_samples": 16, **log}
+    param = {**TERM_SETS["param"], "efe.prag_samples": 16, **log}
+    conds = {
+        "prag_m16": prag,
+        "prag_lap": {**prag, "efe.prag_source": "laplace", **lap},
+        "oracle_ig": {**param, "efe.param_ig": "oracle_count", "efe.param_weight": 1.0},
+        "oracle_ig_lap": {**param, "efe.param_ig": "oracle_count", "efe.param_weight": 1.0,
+                          "efe.prag_source": "laplace", **lap},
+        "laplace": {**param, **sel["laplace"]["overrides"], **log},
+        "ens_z": {**param, **sel["ens_z"]["overrides"], **log},
+        # 事後に足した条件（最初の結果を見てから）: 学習した特徴（head）は未試行の腕を見分けなかった（IG が試した腕の
+        # 1.1 倍）ので、生の入力 [h, z, a] の上のラプラス。重みは oracle_ig_lap と同じ 1。
+        "laplace_input": {**param, "efe.param_ig": "laplace", "efe.param_weight": 1.0, "efe.prag_source": "laplace",
+                          "laplace.features": "input", "laplace.prior_var": 1.0, "laplace.noise": 0.0},
+        # その対照: 同じ入力特徴のラプラスの平均を実用項にし、パラメータの項は 0（laplace_input の実用項と同じ）。
+        "prag_lap_input": {**prag, "efe.prag_source": "laplace", "laplace.features": "input", "laplace.prior_var": 1.0,
+                           "laplace.noise": 0.0},
+        "oracle_agent_param": {**TERM_SETS["param"], "run.log_steps": True},
+        "oracle_agent_prag": {**TERM_SETS["prag"], "run.log_steps": True},
+    }
+    out = []
+    for variant, (presets, vover) in IG_ENV_VARIANTS.items():
+        for cond, over in conds.items():
+            o = {**over, **vover}
+            if "oracle_agent" in cond:
+                o = {k: v for k, v in o.items() if not k.startswith(("efe.prag_samples", "run.log_arm_values"))}
+            name = f"{variant}_{cond}"
+            out.append((name, list(presets), o, {"cond": cond.replace("oracle_agent_param", "oracle").replace(
+                "oracle_agent_prag", "oracle_prag"), "variant": variant, "setting": cond}))
+    return out
+
+
+def load_selected(stage: str) -> dict[str, dict[str, Any]]:
+    """ig_compare --select が書いた {族: {"name", "overrides"}}。"""
+    path = SELECTED_DIR / f"selected_{stage}.json"
+    if not path.exists():
+        raise FileNotFoundError(f"{path} がありません。前の段のあとで ig_compare --select を回してください。")
+    return json.loads(path.read_text())
+
+
+def ig_conditions(sweep: str) -> list[tuple[str, list[str], dict[str, Any], dict[str, Any]]]:
+    """(条件名, プリセット, 上書き, タグ) の並び。"""
+    out = []
+    base_prag = {**TERM_SETS["prag"], "efe.prag_samples": 16, "run.log_ig_pairs": False}
+    if sweep == "ig_tune_inst":
+        for fam, cells in ig_inst_grid().items():
+            for name, configs, over in cells:
+                out.append((name, configs, {**IG_COMMON, **over}, {"family": fam, "setting": name}))
+        return out
+    if sweep == "ig_tune_weight":
+        out.append(("prag_m16", [], base_prag, {"family": "prag_m16", "setting": "prag_m16"}))
+        for fam, sel in load_selected("inst").items():
+            weights = (0.25, 0.5, 1.0, 2.0) if fam == "ens_z" else (0.5, 1.0, 2.0)
+            sources = ("decoder",) if fam == "ens_z" else ("decoder", "instrument")
+            for w in weights:
+                for src in sources:
+                    name = f"{sel['name']}_w{_num(w)}_{src}"
+                    over = {**IG_COMMON, **sel["overrides"], "efe.param_weight": w, "efe.prag_source": src}
+                    out.append((name, [], over, {"family": fam, "setting": name}))
+        return out
+    if sweep == "ig_ablate":
+        # ig_final で効いた条件の切り分け: 実用項を計器の平均にしたまま、パラメータの項を 0 にする
+        for fam, sel in load_selected("final").items():
+            if sel["overrides"].get("efe.prag_source") == "instrument":
+                over = {**IG_COMMON, **sel["overrides"], "efe.param_weight": 0.0}
+                out.append((f"{fam}_prag_only", [], over, {"family": f"{fam}_prag_only", "setting": f"{sel['name']}_w0"}))
+        return out
+    # ig_final
+    out.append(("oracle_agent_param", [], TERM_SETS["param"], {"family": "oracle"}))
+    out.append(("oracle_agent_prag", [], TERM_SETS["prag"], {"family": "oracle_prag"}))
+    out.append(("prag_m16", [], base_prag, {"family": "prag_m16"}))
+    out.append(("oracle_ig", [], {**IG_COMMON, "efe.param_ig": "oracle_count"}, {"family": "oracle_ig"}))
+    out.append(("rpf_ig", ["rpf"], dict(IG_COMMON), {"family": "rpf_ig"}))  # 12-10 の調整前の設定
+    for fam, sel in load_selected("final").items():
+        out.append((fam, [], {**IG_COMMON, **sel["overrides"]}, {"family": fam, "setting": sel["name"]}))
+    return out
+
+
+def launch(run: Run, root: Path, extra: list[str], force: bool, dry_run: bool, gpu: str | None = None) -> tuple[str, int]:
     logdir = root / run.name
-    if (logdir / "scores.jsonl").exists() and not force:
+    # scores.jsonl はエピソードごとに書かれるので、途中で止めた run にもある。.running が残っていたら終わっていない。
+    if (logdir / "scores.jsonl").exists() and not (logdir / ".running").exists() and not force:
         return run.name, 0
     cmd = [sys.executable, "-m", "active_inference.train", *run.argv(logdir), *extra]
     if dry_run:
@@ -227,8 +392,18 @@ def launch(run: Run, root: Path, extra: list[str], force: bool, dry_run: bool) -
         env["JAX_PLATFORMS"] = "cpu"  # oracle は numpy だけで動く。GPU を取らない
     else:
         env.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
+        # 並列に回すと numpy（BLAS）と XLA の CPU スレッドが取り合って極端に遅くなる（12 コアで 6 並列のとき
+        # 1 run が 5 分 → 30 分）。run ごとのスレッドを絞る。
+        for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+            env.setdefault(var, "2")
+        env.setdefault("XLA_FLAGS", "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=2")
+        if gpu is not None:
+            env["CUDA_VISIBLE_DEVICES"] = gpu
+    (logdir / ".running").touch()
     with open(logdir / "stdout.txt", "w") as out:
         code = subprocess.call(cmd, cwd=MODELS_DIR, env=env, stdout=out, stderr=subprocess.STDOUT)
+    if code == 0:
+        (logdir / ".running").unlink()
     return run.name, code
 
 
@@ -242,11 +417,17 @@ def main(argv=None) -> None:
                         "scripted_frozen: 良いデータで学習して世界モデルを固定")
     p.add_argument("--root", default=DEFAULT_ROOT)
     p.add_argument("--jobs", type=int, default=1)
+    p.add_argument("--gpus", nargs="*", default=[], help="モデルの run に順番に割り当てる GPU の番号（CUDA_VISIBLE_DEVICES）")
     p.add_argument("--force", action="store_true")
     p.add_argument("--dry_run", action="store_true")
+    p.add_argument("--match", default="", help="run の名前がこの正規表現に合うものだけ回す（例: 'len1_.*laplace'）")
     args, extra = p.parse_known_args(argv)  # 残りは train にそのまま渡す（例: --n_rounds 3）
 
     runs = build(args.sweep, args.agent, args.seeds, args.data)
+    if args.match:
+        import re
+
+        runs = [r for r in runs if re.search(args.match, r.name)]
     root = Path(args.root) / args.sweep
     if not args.dry_run:
         root.mkdir(parents=True, exist_ok=True)
@@ -255,7 +436,9 @@ def main(argv=None) -> None:
                 f.write(json.dumps({"name": r.name, "agent": r.agent, **r.tags}) + "\n")
     print(f"{args.sweep}: {len(runs)} run → {root}")
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        for name, code in pool.map(lambda r: launch(r, root, extra, args.force, args.dry_run), runs):
+        gpus = [str(g) for g in args.gpus]
+        jobs = [(r, gpus[i % len(gpus)] if gpus else None) for i, r in enumerate(runs)]
+        for name, code in pool.map(lambda rg: launch(rg[0], root, extra, args.force, args.dry_run, rg[1]), jobs):
             status = "ok" if code == 0 else f"失敗（{code}。{root / name / 'stdout.txt'}）"
             if not args.dry_run:
                 print(f"  {name}: {status}")

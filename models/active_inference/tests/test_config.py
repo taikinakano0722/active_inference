@@ -75,6 +75,9 @@ def test_all_blocks_load():
         if name.startswith("terms_") or name == "ig_bug":
             # 項の条件は環境ブロックに重ねる前提（bald_cat はカテゴリ潜在が要る）
             make_config("tmaze", name)
+        elif name in ("laplace", "laplace_head", "ens_reward", "drop_reward", "bandit_one", "pretrain_subset"):
+            # 報酬を当てる計器は候補型・stream の環境ブロックに重ねる前提（laplace は stream 専用）
+            make_config("bandit", name)
         elif name != "defaults":
             make_config(name)
 

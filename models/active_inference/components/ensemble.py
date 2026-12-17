@@ -14,6 +14,10 @@ RSSM 本体とは別のネットワークで、想像のロールアウトには
   σ²_層 は初期値の二乗平均）。係数 anchor_scale / N は agent._aux_losses が掛ける（anchored ensemble）。
 - DropoutHead: 1 個の MLP を Dropout 付きで K 回通す（MC Dropout、Fountas 2020 の考え方）。
 
+予測の対象は target で選ぶ（ensemble.target）。stoch（既定）は次の事後 z_{t+1}、reward は obs[t+1] と
+一緒に届く報酬 r（ガウス、D = 1。agent._create_extra_parts が latent=gaussian、stoch_dim=1 で作る）。
+報酬のときの教師の統計は (r, 0) で、下のガウスの交差エントロピーはちょうど負の対数尤度になる。
+
 教師は勾配を止めた事後分布。損失は事後 q に対する交差エントロピー E_q[-log p_k(z)]。
 事後のサンプルに対する NLL の期待値なので、最適解は同じで分散が小さい。
 
@@ -69,6 +73,7 @@ class EnsembleHead(eqx.Module):
     prior_scale: float = eqx.field(static=True)
     anchor_mode: str = eqx.field(static=True)
     inputs: str = eqx.field(static=True)
+    target: str = eqx.field(static=True)
     latent: str = eqx.field(static=True)
     size: int = eqx.field(static=True)
     stoch_dim: int = eqx.field(static=True)
@@ -92,6 +97,7 @@ class EnsembleHead(eqx.Module):
         prior_layers: int = 0,
         inputs: str = "feat",
         anchor: str = "none",
+        target: str = "stoch",
         key: jax.Array | None = None,
     ):
         if key is None:
@@ -121,6 +127,7 @@ class EnsembleHead(eqx.Module):
         self.anchor = None if anchor == "none" else jax.tree.map(jnp.copy, self.members)
         self.latent = latent
         self.inputs = inputs
+        self.target = target
         self.size = int(size)
         self.stoch_dim = int(stoch_dim)
         self.classes = int(classes)
@@ -177,6 +184,7 @@ class DropoutHead(eqx.Module):
     layers: tuple[eqx.nn.Linear, ...]
     rate: float = eqx.field(static=True)
     inputs: str = eqx.field(static=True)
+    target: str = eqx.field(static=True)
     latent: str = eqx.field(static=True)
     size: int = eqx.field(static=True)
     stoch_dim: int = eqx.field(static=True)
@@ -197,6 +205,7 @@ class DropoutHead(eqx.Module):
         min_std: float = 0.1,
         unimix: float = 0.01,
         inputs: str = "feat",
+        target: str = "stoch",
         key: jax.Array | None = None,
     ):
         if key is None:
@@ -210,6 +219,7 @@ class DropoutHead(eqx.Module):
         self.rate = float(rate)
         self.latent = latent
         self.inputs = inputs
+        self.target = target
         self.size = int(size)
         self.stoch_dim = int(stoch_dim)
         self.classes = int(classes)

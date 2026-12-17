@@ -184,7 +184,7 @@ def validate_config(config: Config) -> None:
         raise ValueError("efe.param_ig=oracle_count はバンディット（env.name=bandit）専用です（腕の回数から正解の値を出す）。")
     if int(config.efe.prag_samples) < 1:
         raise ValueError(f"efe.prag_samples は 1 以上にしてください: {config.efe.prag_samples}")
-    if config.ensemble.size < 2 and config.efe.param_ig not in ("none", "oracle_count"):
+    if config.ensemble.size < 2 and config.efe.param_ig not in ("none", "oracle_count", "laplace"):
         raise ValueError("パラメータの情報利得には ensemble.size >= 2 が必要です。")
     ens = config.ensemble
     if ens.prior_scale < 0:
@@ -203,13 +203,54 @@ def validate_config(config: Config) -> None:
         raise ValueError(f"ensemble.anchor_scale は 0 以上にしてください: {ens.anchor_scale}")
     if ens.inputs not in ("feat", "deter"):
         raise ValueError(f"ensemble.inputs は feat か deter: {ens.inputs}")
+    param_ig = config.efe.param_ig
+    if ens.target not in ("stoch", "reward"):
+        raise ValueError(f"ensemble.target は stoch か reward: {ens.target}")
+    reward_ens = ens.target == "reward" and param_ig not in ("none", "oracle_count", "laplace")
+    if reward_ens and param_ig in ("bald_cat", "bald_cat_mc"):
+        raise ValueError(f"efe.param_ig={param_ig} はカテゴリの予測用です。報酬を当てる計器（ensemble.target=reward）には gauss_ig などを使ってください。")
+    if param_ig == "gauss_ig" and not (reward_ens or config.stoch_type == "gaussian"):
+        raise ValueError("efe.param_ig=gauss_ig はガウスの予測（ensemble.target=reward か stoch_type=gaussian）用です。")
+    if config.efe.prag_source not in ("decoder", "instrument", "laplace"):
+        raise ValueError(f"efe.prag_source は decoder / instrument / laplace: {config.efe.prag_source}")
+    if config.efe.prag_source == "instrument" and not (param_ig == "laplace" or reward_ens):
+        raise ValueError("efe.prag_source=instrument には efe.param_ig=laplace か、報酬を当てる計器（ensemble.target=reward）が要ります。")
+    lap = config.laplace
+    if lap.features not in ("input", "head"):
+        raise ValueError(f"laplace.features は input か head: {lap.features}")
+    if lap.inputs not in ("feat", "deter"):
+        raise ValueError(f"laplace.inputs は feat か deter: {lap.inputs}")
+    if not float(lap.prior_var) > 0 or float(lap.noise) < 0:
+        raise ValueError("laplace.prior_var は正、laplace.noise は 0（自動）以上にしてください。")
+    if int(lap.units) < 1 or int(lap.layers) < 1 or int(lap.feat_dim) < 1:
+        raise ValueError("laplace.units / layers / feat_dim は 1 以上にしてください。")
+    uses_laplace = param_ig == "laplace" or config.efe.prag_source == "laplace"
+    if int(lap.refit_every) < 0:
+        raise ValueError(f"laplace.refit_every は 0（チャンクごと）以上: {lap.refit_every}")
+    if param_ig in ("laplace", "oracle_count") or config.efe.prag_source in ("instrument", "laplace"):
+        # 方策モードの学習（想像の中の EFE）には外から渡す値が届かないので、候補モードだけにする。
+        if config.action_mode != "candidate":
+            raise ValueError(f"efe.param_ig={param_ig}（と prag_source=instrument / laplace）は action_mode=candidate 専用です。")
+    if uses_laplace and config.replay_mode != "stream":
+        raise ValueError("efe.param_ig=laplace と prag_source=laplace は replay_mode=stream 専用です（リプレイ全体から事後を作り直すため）。")
     if config.efe.kl_samples < 1:
         raise ValueError("efe.kl_samples は 1 以上にしてください。")
     run = config.run
     if run.agent not in ("model", "oracle"):
         raise ValueError(f"run.agent は model か oracle: {run.agent}")
-    if run.pretrain not in ("none", "random", "scripted"):
-        raise ValueError(f"run.pretrain は none / random / scripted のどれか: {run.pretrain}")
+    if run.pretrain not in ("none", "random", "scripted", "arms"):
+        raise ValueError(f"run.pretrain は none / random / scripted / arms のどれか: {run.pretrain}")
+    if run.pretrain == "arms":
+        if config.env.name != "bandit":
+            raise ValueError("run.pretrain=arms はバンディット専用です。")
+        from active_inference.analytic.scripted import parse_arms
+
+        try:
+            arms = parse_arms(run.pretrain_arms)
+        except ValueError as e:
+            raise ValueError(f"run.pretrain_arms は腕の番号のカンマ区切り: {run.pretrain_arms!r}") from e
+        if not arms or min(arms) < 0:
+            raise ValueError("run.pretrain=arms には run.pretrain_arms（腕の番号のリスト）が要ります。")
     if run.agent == "oracle" and run.shadow_oracle:
         raise ValueError("run.shadow_oracle はモデルが行動するとき（run.agent=model）だけ使えます。")
     if config.oracle.state_ig not in ("point", "marginal"):

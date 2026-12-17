@@ -5,7 +5,7 @@
 で、報酬の値には依らず回数だけで決まる。σ_a は環境の真の値、prior_var は oracle.prior_var。
 
 使い方（train.py）: on_step を Driver のコールバックに入れ（ランダム収集の歩も数える）、方策が
-行動を選ぶたびに table() を step_latent_and_action に渡す。方策が obs_t を見る時点で、a_{t−1}
+行動を選ぶたびに aux() = {"table": table()} を step_latent_and_action に渡す（efe/param_source.py の形）。方策が obs_t を見る時点で、a_{t−1}
 までの回数が入っている（on_step は前の歩で呼ばれ済み）。
 
 深層モデルの世界モデル・プランナーはそのままで、パラメータの項だけを正解に差し替えることで、
@@ -37,6 +37,20 @@ class OracleParamTable:
         if tran["is_last"]:
             return
         self.counts[action_index(tran["action"])] += 1
+
+    def observe(self, agent, prev_state, prev_action, reward) -> None:
+        return None
+
+    def refit(self, agent, buffer, key) -> None:
+        return None
+
+    def aux(self, agent=None) -> dict:
+        import jax.numpy as jnp
+
+        return {"table": jnp.asarray(self.table())}
+
+    def stats(self) -> dict[str, float]:
+        return {}
 
     def table(self) -> np.ndarray:
         """(A,) の float32。腕ごとに、次に 1 回引いたときの情報利得。"""

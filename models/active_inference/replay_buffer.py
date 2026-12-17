@@ -208,6 +208,34 @@ class StreamReplayBuffer:
         if overflow > 0:
             self._drop_oldest(overflow)
 
+    def windows(self, n_steps: int) -> dict[str, Any]:
+        """列の全体を、長さ n_steps+1 の区間に 1 観測ずつ重ねて先頭から切ったバッチ (W, n_steps+1, ...)。
+
+        区間の開始は 0, n_steps, 2·n_steps, …。区間の中の遷移 (t−1 → t) は t = 開始+1 … 開始+n_steps なので、
+        どの遷移（t = 1 … len−1）もちょうど 1 回入る。区間の先頭は reset（sample_paths と同じ）。
+        末尾の区間の足りない分は最後の観測を繰り返して埋め、mask を偽にする。
+        ベイズ線形回帰の計器をリプレイ全体から作り直すのに使う（efe/param_source.py）。
+        """
+        n = len(self._rew)
+        if n < 2:
+            raise RuntimeError(f"観測が 2 個以上ありません。保有数={n}")
+        L = n_steps + 1
+        starts = list(range(0, n - 1, n_steps))
+        idx = np.minimum(np.asarray(starts)[:, None] + np.arange(L)[None, :], n - 1)  # (W, L)
+        mask = (np.asarray(starts)[:, None] + np.arange(L)[None, :]) < n
+        obs = {k: np.stack(v, axis=0)[idx] for k, v in self._obs.items()}
+        act = {k: np.stack(v, axis=0)[idx] for k, v in self._act.items()}
+        reset = np.asarray(self._is_first, dtype=bool)[idx].copy()
+        reset[:, 0] = True
+        return {
+            "obs": obs,
+            "act": act,
+            "rew": np.asarray(self._rew, dtype=np.float32)[idx],
+            "reset": reset,
+            "mask": mask,
+            "sid": self._first_sid + idx.astype(np.int64),
+        }
+
     def _drop_oldest(self, n: int) -> None:
         """先頭から n 個の観測を捨てる。"""
         for k in self._obs:

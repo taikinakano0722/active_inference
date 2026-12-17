@@ -246,8 +246,9 @@ def make_policy(env: Env, agent: Agent | None, config: Config, random: bool = Fa
     carry の乱数キーは、どちらの枝でも毎ステップ 3 つに割る（以前の収集ループと同じ乱数列）。
     k_act は行動のサンプル用、k_post は事後分布のサンプル用。
 
-    param_source（analytic/param_table.OracleParamTable）を渡すと、行動を選ぶたびに
-    正解のパラメータ情報利得の表を step_latent_and_action に渡す（efe.param_ig=oracle_count）。
+    param_source（efe/param_source.py。efe.param_ig が oracle_count か laplace）を渡すと、行動を選ぶたびに
+    param_source.aux(agent) を step_latent_and_action に渡す。エピソードの先頭以外では、その前に
+    直前の遷移 (s_{t−1}, a_{t−1}) → r_t を param_source.observe に渡す（laplace の事後を 1 件ずつ縮める）。
     """
     act_space = agent_act_space(env.act_space)
 
@@ -259,6 +260,11 @@ def make_policy(env: Env, agent: Agent | None, config: Config, random: bool = Fa
         # 先頭とそれ以外で別コンパイルになる。先頭では渡した状態と行動を捨ててゼロから始める。
         is_first = jnp.bool_(bool(obs["is_first"]))
         agent_obs = {k: jnp.asarray(v) for k, v in obs.items() if is_agent_obs_key(k)}
+        param_aux = None
+        if param_source is not None:
+            if not bool(obs["is_first"]):
+                param_source.observe(agent, carry["state"], carry["prev_action"], float(obs["reward"]))
+            param_aux = param_source.aux(agent)
         state, action_jax, outs = step_latent_and_action(
             agent,
             carry["state"],
@@ -268,7 +274,7 @@ def make_policy(env: Env, agent: Agent | None, config: Config, random: bool = Fa
             k_act,
             is_first,
             config,
-            None if param_source is None else jnp.asarray(param_source.table()),
+            param_aux,
         )
         # 環境の step は numpy を受け取る。状態はデバイスに残す。
         action = {k: np.asarray(v) for k, v in action_jax.items()}
@@ -299,7 +305,7 @@ def collect_episode(
     方策は make_policy（random と agent で決まる）。policy を渡したときはそれを使う
     （スクリプト収集や oracle。署名は make_policy と同じで、carry に "key" を持つこと）。
     callbacks は Driver の on_step に足すコールバック（記録用。logger.RunLogger.on_step など）。
-    param_source は make_policy に渡す（efe.param_ig=oracle_count。数え上げは呼び出し側が callbacks に入れる）。
+    param_source は make_policy に渡す（efe/param_source.py。on_step は呼び出し側が callbacks に入れる）。
 
     max_steps が None のときは、環境が is_last を返すまで続ける。
     数を渡したときは、is_last より先でもその歩数で打ち切る。継続する環境では
@@ -583,7 +589,8 @@ def train(
     """
     config = config or Config()
     _validate_train_config(config)
-    # efe.param_ig=oracle_count: 腕の回数を数え、正解の情報利得の表を方策へ渡す（ランダム収集の歩も数える）。
+    # efe.param_ig が oracle_count か laplace: 計器の外から情報利得の材料を方策へ渡す（efe/param_source.py）。
+    # oracle_count は腕の回数を数え（ランダム収集の歩も数える）、laplace はチャンクごとに refit する。
     if param_source is None:
         param_source = make_param_source(env, config)
     if param_source is not None:
@@ -620,6 +627,14 @@ def train(
     credit = TrainRatio(config.train_ratio, config.batch_size * config.seq_len)
     done_updates = 0
 
+    # run.log_arm_values: 各周の終わりに、エピソード先頭の状態での各行動の実用項・パラメータの項を書く。
+    arm_file = None
+    if config.run.log_arm_values and config.logdir and config.action_mode == "candidate":
+        from pathlib import Path
+
+        arm_file = Path(config.logdir) / "arm_values.csv"
+        arm_file.write_text("round,step,arm,prag,param_ig\n")
+
     pretrain = str(config.run.pretrain)
     for round_i in range(config.n_rounds):
         # 1周目と2周目以降で、集める本数（またはステップ数）を別に取る。
@@ -631,10 +646,10 @@ def train(
             episodes_name = "random_episodes"
             steps_name = "random_steps"
             random = bool(config.random_initial) if pretrain == "none" else pretrain == "random"
-            if pretrain == "scripted":
-                from active_inference.analytic.scripted import make_scripted_policy
+            if pretrain in ("scripted", "arms"):
+                from active_inference.analytic.scripted import make_pretrain_policy
 
-                policy = make_scripted_policy(env, int(config.seed))
+                policy = make_pretrain_policy(env, config)
         else:
             episodes = config.collect_episodes
             steps = config.collect_steps
@@ -644,7 +659,7 @@ def train(
         # run.freeze_wm: 1周目のあとは集めるだけで更新しない（「パラメータ既知」の近似）。
         frozen = round_i > 0 and bool(config.run.freeze_wm)
         if policy is not None:
-            how = "スクリプトで"
+            how = "指定した腕だけで" if pretrain == "arms" else "スクリプトで"
         elif random:
             how = "ランダムに"
         elif config.action_mode == "policy":
@@ -695,6 +710,11 @@ def train(
                     done_updates,
                     logger,
                 )
+                if param_source is not None:
+                    # 乱数は key を割らずに fold_in で作る（他の設定の乱数列を変えない）。
+                    param_source.refit(agent, buffer, jax.random.fold_in(key, 0x1AF))
+                    if logger is not None and param_source.stats():
+                        logger(done_updates, param_source.stats())
                 remaining -= taken
         else:
             for _ in range(n_episodes):
@@ -726,14 +746,35 @@ def train(
                     done_updates,
                     logger,
                 )
+                if param_source is not None:
+                    # 乱数は key を割らずに fold_in で作る（他の設定の乱数列を変えない）。
+                    param_source.refit(agent, buffer, jax.random.fold_in(key, 0x1AF))
+                    if logger is not None and param_source.stats():
+                        logger(done_updates, param_source.stats())
         print(f"  mean return: {float(np.mean(returns)):.3f}")
         print(f"  累計の更新: {done_updates} 回")
+        if arm_file is not None:
+            _write_arm_values(arm_file, env, agent, config, param_source, round_i, len(buffer), key)
 
     if config.train_ratio > 0 and not buffer.can_sample(config.seq_len):
         raise RuntimeError(
             f"長さ {config.seq_len} 以上のチャンクが無く、学習できません。"
         )
     return agent
+
+
+def _write_arm_values(path, env, agent, config, param_source, round_i: int, step: int, key) -> None:
+    from active_inference.agent import arm_values
+
+    obs = {k: jnp.asarray(v.zeros()) for k, v in env.obs_space.items()}
+    obs["is_first"] = jnp.asarray(True)
+    n = action_dim(env.act_space)
+    aux = param_source.aux(agent) if param_source is not None else None
+    vals = arm_values(agent, obs, n, config, jax.random.fold_in(key, 0xA4), aux)
+    prag, pig = np.asarray(vals["prag"]), np.asarray(vals["param_ig"])
+    with open(path, "a") as f:
+        for a in range(n):
+            f.write(f"{round_i},{step},{a},{prag[a]:.6g},{pig[a]:.6g}\n")
 
 
 def make_env(config: Config):
@@ -789,12 +830,10 @@ def make_env(config: Config):
 
 
 def make_param_source(env: Env, config: Config):
-    """efe.param_ig=oracle_count なら OracleParamTable、それ以外は None。"""
-    if config.efe.param_ig != "oracle_count":
-        return None
-    from active_inference.analytic.param_table import OracleParamTable
+    """efe.param_ig が oracle_count なら OracleParamTable、laplace なら LaplaceParamSource、それ以外は None。"""
+    from active_inference.efe.param_source import make_param_source as _make
 
-    return OracleParamTable(env, config)
+    return _make(env, config)
 
 
 def evaluate(
@@ -852,15 +891,28 @@ def main(argv=None) -> None:
     env = make_env(config)
     rec = RunLogger(make_logger(config), env, config)
     n_eval = int(config.run.eval_episodes)
+    pair_file = None
     try:
         if config.run.agent == "oracle":
-            from active_inference.analytic.oracle import run_oracle
+            from active_inference.analytic.oracle import run_oracle, run_oracle_schedule
 
-            n_train = oracle_episode_budget(config)
-            print(f"oracle で {n_train} エピソード回します...")
-            oracle = run_oracle(env, config, n_train, callbacks=[rec.on_step])
+            oracle_callbacks = [rec.on_step]
+            if config.logdir and (config.run.log_steps or config.run.log_ig_pairs):
+                pair_file = _StepLogger(Path(config.logdir) / "steps.csv", env)
+                oracle_callbacks.append(pair_file)
+            by_steps = int(config.random_steps) > 0 or int(config.collect_steps) > 0
+            if str(config.run.pretrain) == "none" and not by_steps:
+                # 今までどおり（乱数の使い方も同じ）。
+                n_train = oracle_episode_budget(config)
+                print(f"oracle で {n_train} エピソード回します...")
+                oracle = run_oracle(env, config, n_train, callbacks=oracle_callbacks)
+            else:
+                print(f"oracle をモデルと同じ周回で回します（1 周目: {config.run.pretrain}）...")
+                oracle = run_oracle_schedule(env, config, callbacks=oracle_callbacks)
             if n_eval > 0:
                 rec.set_mode("eval")
+                if pair_file is not None:
+                    pair_file.mode = "eval"
                 run_oracle(env, config.update(seed=config.seed + 1), n_eval, [rec.on_step], oracle)
             return
         callbacks = [rec.on_step]
@@ -869,16 +921,87 @@ def main(argv=None) -> None:
 
             # oracle の書き足した oracle/*_first を rec が記録するよう、rec より前に置く。
             callbacks.insert(0, make_oracle(env, config).shadow_step)
+        if config.logdir and (config.run.log_steps or config.run.log_ig_pairs):
+            pair_file = _StepLogger(Path(config.logdir) / "steps.csv", env)
+            callbacks.append(pair_file)
         param_source = make_param_source(env, config)
         agent = train(env, config, logger=rec.train_metrics, callbacks=callbacks, param_source=param_source)
         if n_eval > 0:
             rec.set_mode("eval")
+            if pair_file is not None:
+                pair_file.mode = "eval"
             evaluate(
                 env, agent, config, n_eval, jax.random.PRNGKey(config.seed + 1), callbacks=callbacks,
                 param_source=param_source,
             )
     finally:
         rec.close()
+        if pair_file is not None:
+            pair_file.close()
+
+
+class _StepLogger:
+    """毎歩の行動を logdir/steps.csv に書く（run.log_steps。旧名 run.log_ig_pairs も同じ）。
+
+    列: step, episode, mode, actor, arm, regret, model_param_ig, oracle_param_ig
+      mode             train（学習中の収集）| eval（run.eval_episodes の評価）
+      actor            model（深層モデルが選んだ。efe/* がある）| oracle（oracle が選んだ）| pre（1 周目のランダム・スクリプト）
+      regret           選んだ腕の期待報酬の差（バンディットのとき。環境の真の値）
+      model_param_ig   モデルのパラメータの項（efe/param_ig_first。無ければ空）
+      oracle_param_ig  同じ腕での oracle の値（shadow_oracle か oracle 自身。無ければ空）
+    is_last の観測と、歩数の上限で止めた観測（どちらも行動を選ばない）は書かない。
+    """
+
+    COLUMNS = ("step", "episode", "mode", "actor", "arm", "regret", "model_param_ig", "oracle_param_ig")
+
+    def __init__(self, path, env=None):
+        from active_inference.envs.bandit import GaussianBandit
+
+        self.f = open(path, "w")
+        self.f.write(",".join(self.COLUMNS) + "\n")
+        self.bandit = env if isinstance(env, GaussianBandit) else None
+        self.step = 0
+        self.episode = -1
+        self.mode = "train"  # main が評価（run.eval_episodes）の前に eval にする
+
+    def __call__(self, tran: dict[str, Any]) -> None:
+        if tran.get("is_first", False):
+            self.episode += 1
+        if tran.get("is_last", False):
+            return
+        if any(k.startswith("efe/") for k in tran):
+            actor = "model"
+        elif "oracle/g" in tran:
+            actor = "oracle"
+        else:
+            actor = "pre"
+        act = np.asarray(tran["action"]).reshape(-1)
+        if not np.any(act):
+            return  # 歩数の上限で止めた歩（方策を呼ばず、行動は零）
+        arm = int(np.argmax(act))
+        regret = ""
+        if self.bandit is not None:
+            b = self.bandit
+            regret = f"{b.expected_reward(b.best_arm) - b.expected_reward(arm):.6g}"
+
+        def val(key):
+            return f"{float(tran[key]):.6g}" if key in tran else ""
+
+        self.f.write(
+            f"{self.step},{self.episode},{self.mode},{actor},{arm},{regret},{val('efe/param_ig_first')},{val('oracle/param_ig_first')}\n"
+        )
+        self.step += 1
+
+    def close(self) -> None:
+        self.f.close()
+
+
+def collection_schedule(config: Config) -> list[tuple[int, int]]:
+    """周回ごとの (エピソード数, 歩数)。train.train と同じ（1 周目は random_*、2 周目以降は collect_*）。"""
+    out = [_require_collection(config.random_episodes, config.random_steps, "random_episodes", "random_steps")]
+    for _ in range(int(config.n_rounds) - 1):
+        out.append(_require_collection(config.collect_episodes, config.collect_steps, "collect_episodes", "collect_steps"))
+    return out
 
 
 def oracle_episode_budget(config: Config) -> int:

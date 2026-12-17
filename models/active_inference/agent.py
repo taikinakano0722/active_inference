@@ -29,9 +29,11 @@ import optax
 
 from .components.ensemble import DropoutHead, EnsembleHead
 from .components.heads import BinaryHead, ScalarHead
+from .components.laplace import LaplaceHead
 from .config import Config
 from .decoder import ObsDecoder, RewardDecoder
 from .efe.core import EFESettings, ensemble_input, imagine_step
+from .efe.names import EXTERNAL_PARAM_IG
 from .efe.terms import EFETerms
 from .encoder import Encoder
 from .networks import MLP
@@ -58,7 +60,10 @@ class Agent(eqx.Module):
     policy:         潜在状態 → 行動分布。方策モードのときだけ行動の出どころになる。
 
     設定によって、次の部品も作る（使わないときは None）。
-    ensemble:       efe.param_ig が none 以外。(h, z, a) → 次の事後 z' を当てる K 個の計器
+    ensemble:       efe.param_ig が none・oracle_count・laplace 以外。(h, z, a) → 次の事後 z'
+                    （ensemble.target=reward なら報酬）を当てる K 個の計器
+    laplace_head:   efe.param_ig が laplace（か efe.prag_source が laplace）で laplace.features が head。(h, z, a) → 報酬の小さな MLP。
+                    最後の隠れ層がベイズ線形回帰の特徴になる（components/laplace.py）
     embed_head:     efe_mode が kl_mc_embed。潜在 → エンコーダの埋め込みの予測
     latent_kl_head: efe_mode が latent_kl。潜在 → KL(事後‖事前) の予測（LBS）
     critic:         action_mode が policy。価値 V(s)（-G の割引和の予測）
@@ -77,6 +82,7 @@ class Agent(eqx.Module):
     act_space: dict[str, Space] = eqx.field(static=True)
     obs_space: dict[str, Space] = eqx.field(static=True)
     ensemble: EnsembleHead | DropoutHead | None = None
+    laplace_head: LaplaceHead | None = None
     embed_head: MLP | None = None
     latent_kl_head: ScalarHead | None = None
     critic: ScalarHead | None = None
@@ -180,13 +186,17 @@ def _create_extra_parts(config, rssm: RSSM, encoder: Encoder, feat_dim: int, adi
     param_ig = config.efe.param_ig
     state_ig = config.state_ig_kind
     ens = config.ensemble
-    if param_ig not in ("none", "oracle_count"):  # oracle_count は計器を使わない（表を外から渡す）
+    # oracle_count と laplace はアンサンブルを使わない（値を外から渡す。efe/param_source.py）
+    if param_ig != "none" and param_ig not in EXTERNAL_PARAM_IG:
+        reward = ens.target == "reward"
         common = dict(
             in_dim=(feat_dim if ens.inputs == "feat" else rssm.deter_dim) + adim,
             inputs=ens.inputs,
-            stoch_dim=rssm.stoch_dim,
-            latent=rssm.stoch_type,
+            # 報酬を当てるときは 1 次元のガウス（平均と標準偏差）。
+            stoch_dim=1 if reward else rssm.stoch_dim,
+            latent="gaussian" if reward else rssm.stoch_type,
             classes=rssm.stoch_classes,
+            target=ens.target,
             size=ens.size,
             units=ens.units,
             layers=ens.layers,
@@ -204,6 +214,13 @@ def _create_extra_parts(config, rssm: RSSM, encoder: Encoder, feat_dim: int, adi
                 anchor=ens.anchor,
                 **common,
             )
+    lap = config.laplace
+    if (param_ig == "laplace" or config.efe.prag_source == "laplace") and lap.features == "head":
+        parts["laplace_head"] = LaplaceHead(
+            (feat_dim if lap.inputs == "feat" else rssm.deter_dim) + adim,
+            units=lap.units, layers=lap.layers, feat_dim=lap.feat_dim, inputs=lap.inputs,
+            key=jax.random.fold_in(key, 107),
+        )
     if state_ig == "kl_mc_embed":
         parts["embed_head"] = MLP(
             feat_dim, encoder.embed_dim, config.aux.units, config.aux.layers,
@@ -362,7 +379,7 @@ def _world_model_forward(
         wm_total = wm_total + float(ac.con_scale) * con_loss
         con_metrics["loss/con"] = con_loss
     # 計器と補助の頭の損失も同じ勾配で学習する。loss/total は以前と比べられるよう世界モデルだけの値にする。
-    aux_total, aux_metrics = _aux_losses(agent, outs, actions, embeds, reset, config, key, sid, n_data)
+    aux_total, aux_metrics = _aux_losses(agent, outs, actions, embeds, reset, config, key, sid, n_data, rew=rew)
     total = wm_total + aux_total
     metrics = {
         "loss/total": wm_total,
@@ -380,10 +397,11 @@ def _world_model_forward(
     return total, metrics, outs
 
 
-def _aux_losses(agent, outs, actions, embeds, reset, config, key, sid=None, n_data=None):
+def _aux_losses(agent, outs, actions, embeds, reset, config, key, sid=None, n_data=None, rew=None):
     """計器と補助の頭の損失。入力と教師は勾配を止めるので、世界モデル本体には効かない。
 
     ensemble:       (s_{t-1}, a_{t-1}) → 事後 z_t（a_{t-1} は act[t]、obs[t] を生んだ行動）。
+                    ensemble.target=reward なら教師は報酬 rew[t]（ガウスの負の対数尤度）。
                     reset の時刻は前の状態が無いので除く。
                     ensemble.bootstrap_keep < 1 のときは、遷移ごとに固定したマスクで
                     各メンバーが使うデータを変える（Osband 2018 の ensemble_buffer）。
@@ -394,6 +412,7 @@ def _aux_losses(agent, outs, actions, embeds, reset, config, key, sid=None, n_da
                     正則化を 1/n にする（Adam は損失全体の大きさを打ち消すため、こちらで比を作る）。
     embed_head:     事後の潜在 s_t → エンコーダの埋め込み e_t（二乗誤差）
     latent_kl_head: 事後の潜在 s_t → KL(事後‖事前)_t（LBS の内的報酬）
+    laplace_head:   (s_{t-1}, a_{t-1}) → 報酬 rew[t] の二乗誤差（特徴を学ぶため。事後は別に作る）
     """
     sg = jax.lax.stop_gradient
     total = jnp.float32(0.0)
@@ -407,7 +426,13 @@ def _aux_losses(agent, outs, actions, embeds, reset, config, key, sid=None, n_da
         x = jax.vmap(jax.vmap(lambda st, a: ensemble_input(agent.rssm, st, a, agent.ensemble.inputs)))(
             prev, sg(actions[:, 1:])
         )
-        target = sg(outs["post_stats"][:, 1:])
+        if getattr(agent.ensemble, "target", "stoch") == "reward":
+            if rew is None:
+                raise ValueError("ensemble.target=reward には、バッチの報酬 rew が必要です。")
+            r = sg(jnp.asarray(rew, jnp.float32)[:, 1:, None])
+            target = jnp.concatenate([r, jnp.zeros_like(r)], axis=-1)  # (平均, 標準偏差) = (r, 0)
+        else:
+            target = sg(outs["post_stats"][:, 1:])
         B, T1 = target.shape[:2]
         k_ens = jax.random.fold_in(key, 7)
         keys = jax.random.split(k_ens, B * T1).reshape((B, T1) + k_ens.shape)
@@ -439,6 +464,19 @@ def _aux_losses(agent, outs, actions, embeds, reset, config, key, sid=None, n_da
             metrics["ensemble/anchor_penalty"] = penalty
             metrics["ensemble/anchor_coef"] = coef
         total = total + config.ensemble.loss_scale * ens_loss
+    if agent.laplace_head is not None and outs["deter"].shape[1] > 1:
+        if rew is None:
+            raise ValueError("laplace.features=head には、バッチの報酬 rew が必要です。")
+        prev = sg({"deter": outs["deter"][:, :-1], "stoch": outs["stoch"][:, :-1]})
+        x = jax.vmap(jax.vmap(lambda st, a: ensemble_input(agent.rssm, st, a, agent.laplace_head.inputs)))(
+            prev, sg(actions[:, 1:])
+        )
+        pred = jax.vmap(jax.vmap(agent.laplace_head))(x)
+        mask = 1.0 - reset[:, 1:].astype(jnp.float32)
+        err = jnp.square(pred - sg(jnp.asarray(rew, jnp.float32)[:, 1:]))
+        lap_loss = (err * mask).sum() / jnp.maximum(mask.sum(), 1.0)
+        total = total + lap_loss
+        metrics["loss/laplace_head"] = lap_loss
     if agent.embed_head is not None:
         pred = jax.vmap(jax.vmap(agent.embed_head))(feats)
         embed_loss = 0.5 * jnp.square(pred - sg(embeds)).sum(-1).mean()
@@ -530,6 +568,7 @@ _WORLD_MODEL_PARTS = (
     "obs_decoder",
     "reward_decoder",
     "ensemble",
+    "laplace_head",
     "embed_head",
     "latent_kl_head",
     "con_head",
@@ -759,16 +798,17 @@ def _efe_outs(
     return outs
 
 
-class _PartsWithTable:
-    """Agent に、行動ごとの正解のパラメータ情報利得の表を添えた部品の束（efe.param_ig=oracle_count）。
+class _PartsWithAux:
+    """Agent に、計器の外から渡す値 param_aux を添えた部品の束（efe/param_source.py）。
 
-    属性は Agent へ委ねる。表を Agent の pytree に入れないのは、オプティマイザの対象にしないため。
-    JIT の中で作って使うだけの Python の入れ物。
+    oracle_count では {"table": (A,)}（行動ごとの正解の情報利得）、laplace では
+    {"cov", "mean", "noise"}（ベイズ線形回帰の事後）。属性は Agent へ委ねる。値を Agent の pytree に
+    入れないのは、オプティマイザの対象にしないため。JIT の中で作って使うだけの Python の入れ物。
     """
 
-    def __init__(self, agent: Agent, param_table: jnp.ndarray):
+    def __init__(self, agent: Agent, param_aux: dict):
         self._agent = agent
-        self.param_table = param_table
+        self.param_aux = param_aux
 
     def __getattr__(self, name):
         return getattr(self._agent, name)
@@ -784,7 +824,7 @@ def step_latent_and_action(
     key_act: jax.Array,
     is_first: jnp.ndarray,
     config: Config,
-    param_table: jnp.ndarray | None = None,
+    param_aux: dict | None = None,
 ) -> tuple[dict[str, jnp.ndarray], dict[str, jnp.ndarray], dict[str, jnp.ndarray]]:
     """観測1件から (事後状態, 行動辞書, 記録用の値) を返す。収集ループの1手。
 
@@ -795,16 +835,41 @@ def step_latent_and_action(
     記録用の値は EFE の各項（_efe_outs）。方策モードで項を計算する乱数は key_act から
     fold_in で作るので、行動のサンプルと事後の乱数は以前と変わらない。
 
-    param_table は efe.param_ig=oracle_count のときの、行動ごとの正解の情報利得 (A,)。
+    param_aux は計器の外から渡す値（efe/param_source.py の aux()）。oracle_count と laplace で使う。
     """
     state = get_posterior_state(
         agent, prev_state, prev_action, obs, key_post, is_first=is_first
     )
-    parts = agent if param_table is None else _PartsWithTable(agent, param_table)
+    parts = agent if param_aux is None else _PartsWithAux(agent, param_aux)
     action_vec, info = _action_vector(parts, state, config, key_act)
     outs = _efe_outs(parts, state, action_vec, info, config, jax.random.fold_in(key_act, 7))
     act_key = next(iter(agent.act_space.keys()))
     return state, {act_key: action_vec}, outs
+
+
+@eqx.filter_jit
+def arm_values(
+    agent: Agent,
+    obs: dict[str, jnp.ndarray],
+    n_actions: int,
+    config: Config,
+    key: jax.Array,
+    param_aux: dict | None = None,
+) -> dict[str, jnp.ndarray]:
+    """エピソード先頭の状態（obs を is_first として観測）から、各行動 1 歩の実用項とパラメータの項。各 (n_actions,)。
+
+    記録用（run.log_arm_values）。バンディットでは「モデルが各腕の報酬と情報利得をどう見ているか」になる。
+    計画と同じ evaluate_sequences_terms を、horizon 1 の one-hot の列に当てる。
+    """
+    from active_inference.efe.core import evaluate_sequences_terms
+
+    k_post, k_eval = jax.random.split(key)
+    zero_a = jnp.zeros((n_actions,), jnp.float32)
+    state = get_posterior_state(agent, agent.rssm.initial(), zero_a, obs, k_post, is_first=True)
+    parts = agent if param_aux is None else _PartsWithAux(agent, param_aux)
+    seqs = jnp.eye(n_actions, dtype=jnp.float32)[:, None, :]
+    terms = evaluate_sequences_terms(parts, state, seqs, config, k_eval)
+    return {"prag": terms.prag[:, 0], "param_ig": terms.param_ig[:, 0]}
 
 
 def np_from_jax(x: jnp.ndarray):
