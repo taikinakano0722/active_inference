@@ -48,6 +48,7 @@ class EFESettings:
     prag_samples: int = 1
     prag_source: str = "decoder"
     laplace_inputs: str = "feat"
+    param_joint: bool = False
 
     @classmethod
     def from_config(cls, config: Any) -> "EFESettings":
@@ -68,6 +69,7 @@ class EFESettings:
             prag_samples=int(_get(efe, "prag_samples", 1)),
             prag_source=str(_get(efe, "prag_source", "decoder")),
             laplace_inputs=str(_get(_get(config, "laplace", None), "inputs", "feat")),
+            param_joint=bool(_get(efe, "param_joint", False)),
         )
 
     def g(self, terms: EFETerms) -> jnp.ndarray:
@@ -171,6 +173,9 @@ def state_ig_step(parts, next_state: dict, prior, settings: EFESettings, key: ja
         return sig.kl_mean(rssm, parts.encoder, parts.obs_decoder, deter, next_state["stoch"], prior)
     if kind == "kl_mc":
         return sig.kl_mc(rssm, parts.encoder, parts.obs_decoder, deter, prior, key, settings.kl_samples)
+    if kind in ("infonce", "loo"):
+        nce, loo = sig.mi_bounds(rssm, parts.obs_decoder, deter, prior, key, settings.kl_samples)
+        return nce if kind == "infonce" else loo
     if kind == "kl_mc_embed":
         head = _part(parts, "embed_head")
         if head is None:
@@ -199,13 +204,14 @@ def _extra_prag(parts, next_state: dict, prior, n: int, key: jax.Array) -> jnp.n
     return jnp.sum(jax.vmap(reward)(stochs))
 
 
-def imagine_step(parts, state: dict, action: jnp.ndarray, settings: EFESettings, key: jax.Array):
-    """想像の 1 歩。(次の状態, EFETerms) を返す。"""
+def imagine_step(parts, state: dict, action: jnp.ndarray, settings: EFESettings, key: jax.Array, param=None):
+    """想像の 1 歩。(次の状態, EFETerms) を返す。param を渡すと、パラメータの項はその値にする（efe.param_joint）。"""
     # 事前分布のサンプルには key をそのまま使う（旧 efe.py と同じ乱数になる）。
     k_prior = key
     k_param = jax.random.fold_in(key, 1)
     k_state = jax.random.fold_in(key, 2)
-    param = param_ig_step(parts, state, action, settings, k_param)
+    if param is None:
+        param = param_ig_step(parts, state, action, settings, k_param)
     next_state, prior = parts.rssm.prior(state, action, k_prior)
     feat = parts.rssm.feature(next_state)
     if settings.w_prag and settings.prag_source in ("instrument", "laplace"):
@@ -225,8 +231,59 @@ def imagine_step(parts, state: dict, action: jnp.ndarray, settings: EFESettings,
     return next_state, terms
 
 
+JOINT_PARAM_IG = ("laplace", "oracle_count")
+
+
+def joint_param_init(parts, settings: EFESettings):
+    """efe.param_joint の、計画の中で縮めていく値の初期値。
+
+    laplace       重みの事後共分散 Σ (F, F)
+    oracle_count  腕ごとの ρ_a = v_a / σ_a²（表の IG_a = ½ log(1 + ρ_a) から ρ_a = exp(2 IG_a) − 1）
+    """
+    if settings.param_ig == "laplace":
+        return _param_aux(parts, "laplace", "cov")["cov"].astype(jnp.float32)
+    if settings.param_ig == "oracle_count":
+        table = _param_aux(parts, "oracle_count", "table")["table"].astype(jnp.float32)
+        return jnp.expm1(2.0 * table)
+    raise ValueError(f"efe.param_joint は efe.param_ig が {JOINT_PARAM_IG} のときだけ使えます: {settings.param_ig}")
+
+
+def joint_param_step(parts, state: dict, action: jnp.ndarray, settings: EFESettings, carry):
+    """計画の中で 1 回観測したとして事後を縮めたうえでの、この歩の情報利得 (IG_t, 次の carry)。
+
+    同じ列の歩の値の和は、列全体の同時の情報利得に厳密に一致する（相互情報量の連鎖律）。
+      laplace       IG_t = ½ log1p(φᵀ Σ_t φ / σ²)、Σ_{t+1} = Σ_t − Σ_t φ φᵀ Σ_t / (σ² + φᵀ Σ_t φ)
+                    和 = ½ log det(I + Φ Σ Φᵀ / σ²)
+      oracle_count  IG_t = ½ log1p(ρ_a)、ρ_a ← ρ_a / (1 + ρ_a)（v ← 1/(1/v + 1/σ²) と同じ。oracle の step_terms）
+    """
+    if settings.param_ig == "laplace":
+        post = _param_aux(parts, "laplace", "cov")
+        noise = post["noise"]
+        phi = _laplace_phi(parts, state, action, settings).astype(jnp.float32)
+        cp = carry @ phi
+        q = jnp.maximum(jnp.dot(phi, cp), 0.0)
+        ig = 0.5 * jnp.log1p(q / noise)
+        cov = carry - jnp.outer(cp, cp) / (noise + q)
+        return ig, 0.5 * (cov + cov.T)
+    a = action.astype(jnp.float32).reshape(-1)
+    rho = jnp.dot(a, carry)
+    ig = 0.5 * jnp.log1p(rho)
+    return ig, carry + a * (rho / (1.0 + rho) - rho)
+
+
 def rollout_terms(parts, init_state: dict, actions: jnp.ndarray, settings: EFESettings, key: jax.Array) -> EFETerms:
-    """1 本の行動列 (T, A) の各時刻の項。各 (T,)。"""
+    """1 本の行動列 (T, A) の各時刻の項。各 (T,)。efe.param_joint なら、パラメータの項を列の中で縮める。"""
+    if settings.param_joint:
+
+        def step_joint(carry, action):
+            state, key, pc = carry
+            key, k_use = jax.random.split(key)
+            param, pc = joint_param_step(parts, state, action, settings, pc)
+            state, terms = imagine_step(parts, state, action, settings, k_use, param=param)
+            return (state, key, pc), terms
+
+        (_, _, _), terms = jax.lax.scan(step_joint, (init_state, key, joint_param_init(parts, settings)), actions)
+        return terms
 
     def step(carry, action):
         state, key = carry
