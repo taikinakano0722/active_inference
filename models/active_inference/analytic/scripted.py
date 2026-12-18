@@ -12,6 +12,9 @@
   Nav2D     半分の確率で goal へ近づく手、残りは一様
   MountainCar  速度の向きに押す（ε=0.2 で一様）。谷から出る軌道を含める
   それ以外  一様
+
+make_subset_policy（run.pretrain: arms）はバンディット専用。指定した腕だけを、シャッフルした総当たりで引く
+（各ブロックが腕のリストの並べ替え。どの腕もちょうど同じ回数になり、順番の偏りもない）。
 """
 
 from __future__ import annotations
@@ -107,3 +110,43 @@ def make_scripted_policy(env: Any, seed: int = 0):
         return carry, {k: v.sample(rng) for k, v in spaces.items()}, {}
 
     return uniform
+
+
+def parse_arms(arms: Any) -> list[int]:
+    """run.pretrain_arms（"0,1,12" かリスト）→ 腕の番号のリスト。"""
+    if isinstance(arms, str):
+        return [int(a) for a in arms.replace(" ", "").split(",") if a != ""]
+    return [int(a) for a in arms]
+
+
+def make_subset_policy(env: Any, arms: Any, seed: int = 0):
+    """バンディットで、arms の腕だけを引く方策（run.pretrain: arms、最初に触れる腕の限定）。"""
+    from active_inference.envs.bandit import GaussianBandit
+
+    if not isinstance(env, GaussianBandit):
+        raise ValueError(f"run.pretrain=arms はバンディット専用です（{type(env).__name__}）。")
+    arms = parse_arms(arms)
+    if not arms:
+        raise ValueError("run.pretrain=arms には run.pretrain_arms（腕の番号のリスト）が要ります。")
+    bad = [a for a in arms if not 0 <= a < env.k]
+    if bad:
+        raise ValueError(f"run.pretrain_arms の番号は 0〜{env.k - 1}: {bad}")
+    rng = np.random.default_rng(seed + 778)
+    queue: list[int] = []
+
+    def subset(carry, obs):
+        if not queue:
+            queue.extend(int(a) for a in rng.permutation(arms))
+        return carry, {"action": _one_hot(queue.pop(0), env.k)}, {}
+
+    return subset
+
+
+def make_pretrain_policy(env: Any, config: Any):
+    """run.pretrain に応じた 1 周目の方策。none / random は None（呼び出し側が一様かモデルにする）。"""
+    kind = str(config.run.pretrain)
+    if kind == "scripted":
+        return make_scripted_policy(env, int(config.seed))
+    if kind == "arms":
+        return make_subset_policy(env, config.run.pretrain_arms, int(config.seed))
+    return None

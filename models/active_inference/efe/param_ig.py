@@ -10,6 +10,11 @@
 | opax_reward                   | OPAX（Sukhija et al. 2023）evaluate_for_exploration   | 平均と標準偏差       |
 | bald_categorical_factorized   | BALD（Houlsby et al. 2011）を変数ごとに計算した上界    | ロジット (K,...,S,C) |
 | bald_categorical_mc           | 同時分布の BALD のモンテカルロ推定（偏りなし）         | ロジット (K,...,S,C) |
+| gauss_ig                      | モーメントを合わせたガウスの情報利得（OPAX の値の 1/2） | 平均と標準偏差       |
+
+gauss_ig は ½ Σ_d log(1 + Var_k(μ_k) / mean_k σ_k²)。メンバーの平均のばらつきを認識的な分散、
+σ² の平均を偶然の分散とみなした、ガウスの観測モデルでの情報利得。計器が報酬を予測するとき
+（ensemble.target=reward）に、ベイズ線形回帰（laplace）や正解（oracle_count）と同じ単位で比べるために使う。
 """
 
 from __future__ import annotations
@@ -70,6 +75,13 @@ def opax_reward(
         frac = eps_u / (al_u + _OPAX_EPS)
         return jnp.sum(jnp.square(frac), axis=-1)
     return jnp.sum(jnp.square(eps_u), axis=-1)
+
+
+def gauss_ig(mean: jnp.ndarray, std: jnp.ndarray) -> jnp.ndarray:
+    """(K, ..., D) → (...,)。½ Σ_d log1p(Var_k(μ_k) / mean_k σ_k²)。opax_reward（log・偶然あり）のちょうど 1/2。"""
+    epi = jnp.var(mean.astype(jnp.float32), axis=0)
+    al = jnp.mean(jnp.square(std.astype(jnp.float32)), axis=0)
+    return 0.5 * jnp.sum(jnp.log1p(epi / (al + _OPAX_EPS**2)), axis=-1)
 
 
 def _entropy_from_logp(logp: jnp.ndarray) -> jnp.ndarray:
@@ -147,6 +159,10 @@ def param_ig_from_prediction(
         if not gaussian:
             raise ValueError("jrd はガウス潜在用です。")
         return jrd_gaussian(pred["mean"], jnp.square(pred["std"]))
+    if kind == "gauss_ig":
+        if not gaussian:
+            raise ValueError("gauss_ig はガウスの予測（ガウス潜在か ensemble.target=reward）用です。")
+        return gauss_ig(pred["mean"], pred["std"])
     if kind == "opax":
         if not gaussian:
             raise ValueError("opax はガウス潜在用です。")

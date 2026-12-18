@@ -12,8 +12,14 @@ STATE_IG_ALIASES = {
     "kl_mc": "kl_mc",
     "kl_mc_embed": "kl_mc_embed",
     "latent_kl": "latent_kl",
+    "infonce": "infonce",
+    "loo": "loo",
 }
-PARAM_IG_KINDS = ("none", "p2e", "bald_cat", "bald_cat_mc", "jrd", "opax", "mc_dropout")
+PARAM_IG_KINDS = (
+    "none", "p2e", "bald_cat", "bald_cat_mc", "jrd", "opax", "mc_dropout", "oracle_count", "gauss_ig", "laplace",
+)
+# 計器の外から値を受け取る推定器（アンサンブルを作らない）。oracle_count は正解の表、laplace はベイズ線形回帰の事後。
+EXTERNAL_PARAM_IG = ("oracle_count", "laplace")
 
 
 def resolve_state_ig(name: str) -> str:

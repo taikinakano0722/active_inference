@@ -48,8 +48,9 @@ def test_random_steps_when_episodes_is_zero():
     for ep in chunks:
         buffer.add_episode(ep)
     batch = buffer.sample_paths(2, 8, np.random.default_rng(0))
-    assert batch["rew"].shape == (2, 8)
-    assert batch["reset"].shape == (2, 8)
+    # 観測にそろえた並びなので、時間長は行動の数 + 1。
+    assert batch["rew"].shape == (2, 9)
+    assert batch["reset"].shape == (2, 9)
 
 
 def test_random_episodes_ignores_random_steps():

@@ -40,6 +40,8 @@ COND_ORDER = [
     "PST", "PSx", "PxT", "Pxx", "xST", "xSx", "xxT", "xxx",
     "swap f=0.0", "swap f=0.01", "sign +1", "sign -1",
     "oracle", "none", "rpf", "boot", "rpf_boot",  # rpf / rpf_tmaze スイープの計器
+    "prag_m1", "prag_m16", "oracle_ig", "rpf_ig", "rpf_boot_ig", "oracle_prag",  # ig_value / ig_many スイープ
+    "laplace", "ens_reward", "drop_reward", "ens_z",  # ig_tune_* / ig_final スイープ（報酬を当てる計器）
 ]
 COND_LABEL = {
     "state": "prag+state", "bug": "no ambiguity (bug)", "prag": "prag only", "param": "prag+param",
@@ -47,6 +49,11 @@ COND_LABEL = {
     "xST": "state+param", "xSx": "state only", "xxT": "param only", "xxx": "none",
     "oracle": "oracle", "none": "ensemble (init only)", "rpf": "+ random prior",
     "boot": "+ bootstrap", "rpf_boot": "+ prior + bootstrap",
+    "prag_m1": "prag (1 sample)", "prag_m16": "prag (16 samples)",
+    "oracle_ig": "prag16 + true param IG", "rpf_ig": "prag16 + ensemble (rpf)",
+    "rpf_boot_ig": "prag16 + ensemble (rpf+boot)", "oracle_prag": "oracle (prag only)",
+    "laplace": "prag16 + Laplace (reward)", "ens_reward": "prag16 + ensemble (reward)",
+    "drop_reward": "prag16 + MC dropout (reward)", "ens_z": "prag16 + ensemble (z', tuned)",
 }
 RPF_CONDS = ["oracle", "none", "rpf", "boot", "rpf_boot"]
 AGENT_STYLE = {"oracle": "-", "model": "--"}
@@ -416,8 +423,10 @@ def make_figures(sweep: str, runs: list[RunData]) -> dict[str, Any]:
             runs, "gamma", [("cue", "cue visit rate"), ("success", "success rate")], "gamma (policy precision)", logx=True)
     elif sweep == "tv":
         figs["tv"] = bars(runs, [("cue", "cue visit rate"), ("tv", "noisy-TV visit rate"), ("success", "success rate")])
-    elif sweep == "bandit":
+    elif sweep in ("bandit", "ig_value", "ig_many"):
         figs.update(bandit_figs(runs))
+        if sweep in ("ig_value", "ig_many"):
+            figs["terms_prag"] = terms_figure(runs, "prag")
     elif sweep == "nav2d":
         figs["nav2d"] = nav2d_fig(runs)
     elif sweep == "conditions":
@@ -451,7 +460,7 @@ def make_figures(sweep: str, runs: list[RunData]) -> dict[str, Any]:
             fig.suptitle(f"T-maze (learn), terms={t}", y=1.02)
             figs[f"late_{t}"] = fig
             figs[f"curves_{t}"] = learning_curves(sel, ["cue", "decoy", "success"])
-    if sweep not in ("bandit", "rpf"):
+    if sweep not in ("bandit", "rpf", "ig_value", "ig_many"):
         figs["terms"] = terms_figure(runs)
     return {k: v for k, v in figs.items() if v is not None}
 

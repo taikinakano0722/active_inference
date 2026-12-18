@@ -27,7 +27,8 @@ defaults:
   img_kernel: 4
   # 観測の分布（パラメータ情報利得の方針.md 1.3, 1.4）。ベクトルと画像で別々に選ぶ。
   obs_head:
-    # fixed_gauss | learned_gauss | binned_cat | symlog_mse | categorical | bernoulli
+    # fixed_gauss | learned_gauss | shared_gauss | binned_cat | symlog_mse | categorical | bernoulli
+    # shared_gauss はキーごとに σ を 1 つだけ学習する（特徴に依らない。σ-VAE。実験計画.md の A4-2）
     vector: fixed_gauss
     # fixed_gauss | learned_gauss | binned_cat | bernoulli
     image: fixed_gauss
@@ -54,13 +55,30 @@ defaults:
   epistemic_weight: 1.0
   pragmatic_weight: 1.0
   efe:
-    # パラメータ（遷移 B）の情報利得。none | p2e | bald_cat | bald_cat_mc | jrd | opax | mc_dropout
+    # パラメータ（遷移 B）の情報利得。none | p2e | bald_cat | bald_cat_mc | jrd | opax | mc_dropout | oracle_count
+    #   | gauss_ig | laplace
+    # oracle_count はバンディット専用の正解: 腕を引いた回数と真の σ から ½ log(1 + v_a/σ_a²) を出す
+    # （analytic/param_table.py。計器は作らない。正しい値を入れたら行動が良くなるかの上限の確認用）。
+    # gauss_ig はガウスの予測の情報利得 ½ Σ log(1 + Var_k(μ_k)/mean_k σ_k²)（opax の 1/2）。報酬を当てる計器
+    # （ensemble.target=reward）で、laplace・oracle_count と同じ単位にするために使う。
+    # laplace は報酬のベイズ線形回帰（最終層のラプラス近似）。下の laplace: を参照。
     param_ig: none
     param_weight: 1.0
     # kl_mc / kl_mc_embed で引く観測（または潜在）の数 M
     kl_samples: 8
     # bald_cat_mc で混合分布から引く z の数
     bald_samples: 64
+    # 実用項を、想像の各歩で p(z'|h') から引いた z' の何個の平均で評価するか。1 なら今までどおり 1 サンプル
+    # （ロールアウトの続きは 1 個目のサンプルで進める）。1 サンプルでは z' が持つ報酬のばらつきで G が揺れる。
+    prag_samples: 1
+    # 実用項の出どころ。decoder（報酬ヘッドの平均。今まで）| instrument（(s_t, a_t) からの計器の予測平均。
+    # laplace の事後平均か、報酬を当てるアンサンブルのメンバー平均。z' のサンプルを通らないので揺れない）
+    # | laplace（param_ig が何でも、実用項のためだけにラプラスの事後を作ってその平均を使う。oracle_count と組める）
+    prag_source: decoder
+    # パラメータの情報利得を、行動列の中で事後を縮めながら数えるか（同時の情報利得。実験計画.md の A4-4）。
+    # False（今まで）は各歩を同じ事後で評価して足すので、同じ未試行の行動を繰り返す列を歩数倍に数える。
+    # param_ig が laplace か oracle_count のときだけ使える。
+    param_joint: False
     # opax: 対数を取るか、偶然の不確かさで割るか（OPAX の evaluate_for_exploration の引数）
     opax_log: True
     opax_aleatoric: True
@@ -83,6 +101,32 @@ defaults:
     # ブートストラップ: 各遷移を各メンバーが学習に使う確率（Osband 2018 の ensemble_buffer は 0.5）。
     # マスクは遷移ごとに固定（リプレイの通し番号から決める）。1.0 で無効（全員が全部を使う）。
     bootstrap_keep: 1.0
+    # 事前分布への正則化（anchored ensemble）。none（今まで）| init（初期値へ引き戻す。Pearce ら 2020）|
+    # zero（0 へ引き戻す。Osband 2018 の式 (5)。事前関数と組で使う）。罰則は
+    #   anchor_scale / N · Σ_k Σ_i (φ_ki − φ⁰_ki)² / (2 σ²_層)
+    # で、N はリプレイの遷移の数（ブートストラップ時は bootstrap_keep · N）、σ²_層 は初期値の分散。
+    # Adam は損失全体の大きさを打ち消すので、データ項を N 倍する代わりに正則化を 1/N にする。
+    anchor: none
+    anchor_scale: 1.0
+    # 計器（と事前関数）の入力。feat = [h, z] と a（今まで）、deter = h と a だけ（Plan2Explore の
+    # ensemble_model_type=1 と同じ）。z はサンプルなので、同じ状態・行動でも入力が揺れる。
+    inputs: feat
+    # 計器が当てるもの。stoch（次の事後 z'。今まで）| reward（obs と一緒に届く報酬。1 次元のガウス）。
+    # reward のときの情報利得は gauss_ig（mc_dropout も自動で gauss_ig）。事前関数の β は報酬の単位で効く。
+    target: stoch
+
+  # efe.param_ig=laplace の計器（components/laplace.py）。(h, z, a) → 報酬を、特徴 φ = [g(x), 1] の
+  # ベイズ線形回帰で当てる。IG = ½ log1p(φᵀΣφ/σ²)。事後はチャンクごとにリプレイ全体から作り直し、
+  # 行動のたびに 1 件ずつ足す（efe/param_source.py）。replay_mode=stream・action_mode=candidate 専用。
+  laplace:
+    features: input          # input（g(x) = x）| head（報酬を当てる MLP の最後の隠れ層。neural-linear）
+    units: 64                # head の MLP の幅・層数・特徴の次元
+    layers: 2
+    feat_dim: 32
+    prior_var: 1.0           # 事前の予測分散。s² = prior_var / mean‖φ‖²（oracle.prior_var と同じ意味）
+    noise: 0.0               # 観測ノイズ σ²。0 なら自動（エビデンス近似で再推定）
+    inputs: feat             # feat = [h, z, a]、deter = [h, a]
+    refit_every: 0           # リプレイ全体からの作り直しの間隔（歩）。0 ならチャンクごと。1 回で終わる版ではチャンクが 1 歩なので 20 などにする
 
   # kl_mc_embed の埋め込み予測頭と、latent_kl の KL 予測頭。
   aux:
@@ -92,7 +136,7 @@ defaults:
     latent_kl_scale: 1.0
 
   # --- 行動 ---
-  action_mode: policy        # policy | candidate | actor_critic
+  action_mode: policy        # policy（actor-critic の方策ネット）| candidate（候補列の比較）
   candidate_count: 256
   horizon: 5
   planner:
@@ -100,23 +144,42 @@ defaults:
     cem_iters: 4
     cem_elites: 16
     cem_smooth: 0.1          # 離散 CEM で確率を前の値と混ぜる割合
-  actor_entropy: 1.0e-4
+    # 行動列の選び方。argmin（G 最小の列）| softmax（softmax(−γ G) から列を 1 本引く。oracle と同じ形）
+    select: softmax
+    gamma: 16.0              # 方策精度 γ（select: softmax のとき）。大きいほど argmin に近い
   # 方策ヘッド。DreamerV3 の policy に合わせ、最終層を小さくして最初はほぼ一様にする。
   policy_outscale: 0.01
   policy_unimix: 0.01
   policy_min_std: 0.1
   policy_max_std: 1.0
-  # action_mode が actor_critic のとき。想像の報酬は -G_t（各時刻の EFE の符号反転）。
+  # action_mode が policy のとき。DreamerV3 の actor-critic（imag_loss / repl_loss）と同じ作りで、
+  # 想像の報酬だけを -G_t（各歩の EFE の符号反転）にする（planners/actor_critic.py）。
+  # 各部品は下のスイッチで外せる。
   actor_critic:
-    lam: 0.95
-    disc: 0.99
-    critic_head: normal      # normal | twohot（actor と critic は同じ policy_lr で更新する）
-    slow_rate: 0.02          # slow critic を critic へ寄せる割合（毎更新）
-    slow_reg: 1.0            # critic を slow critic の予測へ寄せる正則化
-    actent: 3.0e-4
-    # return 正規化（DreamerV3 の perc 5-95）。走っている統計の更新率と、割る値の下限。
-    retnorm_rate: 0.01
-    retnorm_limit: 1.0
+    lam: 0.95                # λ-return の λ
+    disc: 0.99               # 割引。contdisc なら継続ヘッドの教師に掛け、想像では割引 1
+    actent: 3.0e-4           # 方策エントロピーの係数
+    imag_last: 0             # 想像の開始状態は実系列の末尾 imag_last 個の事後状態（0 なら全時刻）
+    ac_grads: False          # 真なら開始状態から世界モデルへ actor / critic の勾配を通す
+    critic_head: twohot      # normal（分散 1 のガウス）| twohot（symexp の bins。DreamerV3）
+    slowtar: False           # 真なら λ-return のブートストラップに slow critic を使う
+    slow_critic: True        # slow critic（critic の重みの指数移動平均）を使う。偽なら slow_reg も無し
+    slow_rate: 0.02          # slow critic を critic へ寄せる割合
+    slow_every: 1            # slow critic を何回の更新に 1 回寄せるか
+    slow_reg: 1.0            # critic を slow critic の予測へ寄せる正則化（0 で無し）
+    continuation: True       # 継続ヘッド（is_terminal の予測）。偽なら継続確率は 1、割引は disc
+    contdisc: True           # 継続ヘッドの教師に disc を掛ける（DreamerV3 の contdisc）
+    con_scale: 1.0           # 継続ヘッドの損失の重み（世界モデルの損失に足す）
+    policy_scale: 1.0        # actor の損失の重み
+    value_scale: 1.0         # critic の損失の重み
+    repval: False            # 実データの上でも critic を学ぶ（DreamerV3 の repval_loss。DreamerV3 の既定は True）
+    repval_grad: True        # 真なら repval の勾配を事後状態から世界モデルへ通す
+    repval_scale: 0.3        # repval の損失の重み
+    repval_reward: real      # 実データの「報酬」 -G の実用項。real（実際の報酬）| model（報酬ヘッドの予測）
+    # 正規化（embodied/jax/utils.py の Normalize）。impl: none | meanstd | perc
+    retnorm: {impl: perc, rate: 0.01, limit: 1.0, perclo: 5.0, perchi: 95.0, debias: False}
+    valnorm: {impl: none, rate: 0.01, limit: 1.0e-8, perclo: 5.0, perchi: 95.0, debias: True}
+    advnorm: {impl: none, rate: 0.01, limit: 1.0e-8, perclo: 5.0, perchi: 95.0, debias: True}
 
   # --- 学習 ---
   lr: 3.0e-4
@@ -128,7 +191,6 @@ defaults:
   dyn_scale: 1.0
   rep_scale: 0.1
   kl_scale: 1.0
-  gamma: 0.99
 
   # --- 環境ループ（config.py の旧 dataclass の説明を参照） ---
   random_initial: False
@@ -188,12 +250,22 @@ defaults:
     agent: model             # model（深層モデル）| oracle（解析的な正解。analytic/oracle）
     # 1 周目の行動。none なら random_initial に従う（真なら一様、偽ならモデル）。
     # random | scripted（analytic/scripted.py の「良いデータ」）を指定するとそちらが優先。
+    # arms（バンディット専用）: pretrain_arms の腕だけを同じ回数ずつ引く（最初に触れる腕の限定）。
+    # pretrain が none 以外なら、oracle（run.agent=oracle）にも同じ 1 周目を見せてから行動させる。
     pretrain: none
+    pretrain_arms: ""        # run.pretrain=arms で引く腕の番号をカンマ区切りで（例: "0,1,2,12"。コマンドラインでも同じ形）
     freeze_wm: False         # 1 周目のあと世界モデルを更新しない（パラメータ既知の近似）
     eval_episodes: 0         # 学習のあと、更新なしで回して記録するエピソード数
     shadow_oracle: False     # モデルの軌道を oracle にも見せ、oracle/* を並べて記録する
     log_terms: True          # 方策モードでも行動ごとの EFE の各項（efe/*）を計算して記録する
     video_every: 0           # 何エピソードごとに policy_video を記録するか。0 なら記録しない
+    # 真なら毎歩の行動を logdir/steps.csv に書く（列: step, episode, mode, actor, arm, regret, model_param_ig,
+    # oracle_param_ig。探索の指標と較正の集計用。oracle の値は shadow_oracle と組で使う）。oracle の run でも書く。
+    log_steps: False
+    log_ig_pairs: False      # 旧名（log_steps と同じ。12-11 の ig_* スイープの設定に残っている）
+    # 真なら各周の終わりに、エピソード先頭の状態から全部の腕の実用項とパラメータの項を logdir/arm_values.csv に書く
+    # （バンディット・候補型。モデルが未試行の腕をどう予測しているか）
+    log_arm_values: False
   # 解析的な正解エージェント（analytic/oracle）。項の重みはモデルと同じキーを読む:
   #   w_prag = pragmatic_weight、w_state = epistemic_weight（efe_mode が none なら 0）、
   #   w_param = efe.param_weight（efe.param_ig が none なら 0）。efe_mode が entropy なら曖昧さ項を抜く（バグ条件）。
@@ -227,7 +299,7 @@ p2e:
   stoch_type: gaussian
   efe_mode: none
   efe: {param_ig: p2e}
-  action_mode: actor_critic
+  action_mode: policy
   # 原論文は報酬を使わない探索。課題の報酬も使うなら 1 にする。
   pragmatic_weight: 0.0
 
@@ -243,7 +315,7 @@ lbs:
   stoch_type: gaussian
   efe_mode: latent_kl
   efe: {param_ig: none}
-  action_mode: actor_critic
+  action_mode: policy
   pragmatic_weight: 0.0
 
 full_aif:
@@ -366,6 +438,37 @@ bandit:
   run: {eval_episodes: 2}
   env: {name: bandit}
 
+bandit_many:          # パラメータ情報利得の試験用。20 本の腕で、ランダムでは集めきれない（reports/2026-12-10_param_ig_value）
+  # μ は 0〜1 の等間隔、σ はすべて 0.5。最初のランダムは 40 回（各腕 2 回）だけ。1 エピソード 20 回で更新を細かくし、
+  # 合計 2 + 8 × 18 = 146 エピソード（2920 回）。候補は 20 本を全列挙できるよう 32。
+  # 少ないデータでは世界モデルの報酬予測が理想のベイズ推論より大きく劣る（wm_diag、results/wm_diag/bandit_len20_*）ので、
+  # ランダムを 0 にはしない。
+  env: {bandit: {means: [0.0, 0.0526, 0.1053, 0.1579, 0.2105, 0.2632, 0.3158, 0.3684, 0.4211, 0.4737,
+                         0.5263, 0.5789, 0.6316, 0.6842, 0.7368, 0.7895, 0.8421, 0.8947, 0.9474, 1.0],
+                 stds: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5,
+                        0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+                 length: 20}}
+  candidate_count: 32
+  random_episodes: 2
+  collect_episodes: 8
+  n_rounds: 19
+
+# --- パラメータの項が効くかを確かめる設定（reports/2026-12-11_param_ig_explore）。bandit / bandit_many に重ねる。
+# どれも独立なので組み合わせられる（例: --configs bandit bandit_many bandit_one pretrain_subset）。
+bandit_one:           # 1 回引いたら終わるバンディット。毎回 reset 直後の状態から選ぶので、計器の入力は腕だけで決まる
+  # 量は歩数で指定する（合計 40 + 160 × 18 = 2920 回。bandit_many と同じ）。
+  env: {bandit: {length: 1}}
+  random_episodes: 0
+  random_steps: 40
+  collect_episodes: 0
+  collect_steps: 160
+  laplace: {refit_every: 20}
+pretrain_subset:      # 最初の収集で、μ の低い 9 本（0〜0.42）と μ≈0.63 の 1 本だけを各 10 回引く（腕 20 本用）
+  # 未試行の 10 本は、0.63 より悪い 3 本と良い 7 本（最良の μ=1.0 を含む）。oracle にも同じ最初のデータを見せる。
+  run: {pretrain: arms, pretrain_arms: "0,1,2,3,4,5,6,7,8,12"}
+  random_episodes: 0
+  random_steps: 200
+
 bandit_swap:          # 合計 30 エピソード（3000 回）の半分で μ と σ を逆順にする
   env: {bandit: {swap_at: 1500}}
 
@@ -446,12 +549,37 @@ ig_bug:            # 曖昧さ項を入れ忘れた形（予測エントロピ�
 # 例: --configs bandit terms_param rpf
 # β=10 は param_ig_probe（バンディット、カテゴリ潜在）で、未試行の腕の bald_cat が oracle の桁
 # （0.2 対 0.8）に届いた最小の値（results/param_ig_probe/rpf/）。β=3 では 0.02 にとどまる。
+# 行動を softmax(−γ G) から引く（oracle と同じ。γ は planner.gamma、既定 16）。
+# 例: --configs bandit terms_prag softmax
+softmax:
+  planner: {select: softmax}
+
 rpf:               # ランダムな事前関数だけ
   ensemble: {prior_scale: 10.0}
 boot:              # ブートストラップだけ
   ensemble: {bootstrap_keep: 0.5}
 rpf_boot:          # 両方（論文の BSP にあたる）
   ensemble: {prior_scale: 10.0, bootstrap_keep: 0.5}
+ens_deter:         # 計器の入力を h と a だけにする（z を入れない）
+  ensemble: {inputs: deter}
+anchor:            # 初期値へ引き戻す正則化（anchored ensemble、Pearce ら 2020）
+  ensemble: {anchor: init}
+rpf_anchor:        # 事前関数 ＋ ブートストラップ ＋ 0 への正則化（Osband 2018 の式 (5) の要素をそろえる）
+  ensemble: {prior_scale: 10.0, bootstrap_keep: 0.5, anchor: zero}
+
+# 報酬を当てる計器（reports/2026-12-11_param_ig_laplace）。どれも情報利得は oracle と同じ単位（nats）。
+laplace:           # 報酬のベイズ線形回帰。特徴は計器の入力 x そのもの
+  efe: {param_ig: laplace}
+  laplace: {features: input}
+laplace_head:      # 同じ。特徴は報酬を当てる MLP の最後の隠れ層（neural-linear）
+  efe: {param_ig: laplace}
+  laplace: {features: head}
+ens_reward:        # アンサンブルで報酬を当てる。情報利得は gauss_ig
+  efe: {param_ig: gauss_ig}
+  ensemble: {target: reward}
+drop_reward:       # MC Dropout で報酬を当てる（情報利得は gauss_ig）
+  efe: {param_ig: mc_dropout}
+  ensemble: {target: reward}
 
 # テスト用の小さなモデル
 tiny:

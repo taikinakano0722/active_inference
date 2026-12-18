@@ -123,7 +123,7 @@ def probe_once(seed: int, counts: list[int], sigma: float, estimators: list[str]
             keys = jax.random.split(jax.random.fold_in(key, 1000 * i + a), n_keys)
             terms = jax.vmap(lambda kk: imagine_step(agent, st, action, settings, kk)[1])(keys)
             prag.append(float(np.mean(terms.prag)))
-            x = ensemble_input(agent.rssm, st, action)
+            x = ensemble_input(agent.rssm, st, action, agent.ensemble.inputs)
             pred = agent.ensemble.predict(x, key)
             for e in estimators:
                 vals[e].append(float(param_ig_from_prediction(e, pred, key, bald_samples=256)))

@@ -10,7 +10,7 @@
   - ランダムな事前関数 `ensemble.prior_scale`（β）
   - ブートストラップ `ensemble.bootstrap_keep`
 - 計器単体の結果:
-  - 事前関数で、未試行の腕の値は oracle の桁まで上がった（β=10 で 0.22）。
+  - 事前関数で、未試行の腕の値は oracle の桁まで上がった（β=10 で 0.22）。（2026-12-10 注: oracle は報酬、計器は z′ について測っているので、値の大きさは直接比べられない。比べるのは傾きと比。[overview](../2026-12-09_param_ig_overview/README.md) 1.6 節）
   - ただし、試した腕にも β に比例した**下限**が残り、5 回でも 300 回でも値がほぼ同じになった（oracle の約 10 倍）。
   - ブートストラップを足すと回数とともに下がるようになったが、下限はさらに上がった（oracle の 16 倍）。
 - 行動の結果:
@@ -23,7 +23,7 @@
 
 ## 1. 実装
 
-[Osband et al. 2018](../../../../references/model/active_inference/) の 3 章の式 (5) と Algorithm 1、4 章の ensemble_buffer に従った。
+[Osband et al. 2018](<../../../../references/model/exploration/Osband et al. - 2018 - Randomized Prior Functions for Deep Reinforcement Learning.pdf>) の 3 章の式 (5) と Algorithm 1、4 章の ensemble_buffer に従った。
 
 | 部品 | 中身 |
 |---|---|

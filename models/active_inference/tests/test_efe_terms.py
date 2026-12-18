@@ -119,8 +119,8 @@ def test_presets_train_on_info_grid(preset):
     _agent, logs = _run(cfg, env)
     if cfg.efe.param_ig != "none":
         assert "loss/ensemble" in logs[-1]
-    if cfg.action_mode == "actor_critic":
-        assert "policy/critic" in logs[-1]
+    if cfg.action_mode == "policy":
+        assert "loss/value" in logs[-1]
 
 
 def test_fountas2020_preset_trains_on_images():
@@ -132,23 +132,23 @@ def test_fountas2020_preset_trains_on_images():
 
 
 @pytest.mark.parametrize("state_ig", ["entropy", "kl_mc", "kl_mc_embed"])
-def test_policy_and_actor_critic_with_param_ig(state_ig):
-    for mode in ("policy", "actor_critic"):
-        cfg = make_config(
-            "tiny", action_mode=mode, efe_mode=state_ig, stoch_type="categorical",
-            n_rounds=2, random_episodes=2, collect_episodes=1,
-            **{"efe.param_ig": "bald_cat"},
-        )
-        env = Point1DEnv(discrete=True, max_steps=8, seed=0)
-        _run(cfg, env)
+def test_policy_mode_with_param_ig(state_ig):
+    cfg = make_config(
+        "tiny", action_mode="policy", efe_mode=state_ig, stoch_type="categorical",
+        n_rounds=2, random_episodes=2, collect_episodes=1,
+        **{"efe.param_ig": "bald_cat"},
+    )
+    env = Point1DEnv(discrete=True, max_steps=8, seed=0)
+    _run(cfg, env)
 
 
-def test_actor_critic_continuous_actions():
-    cfg = make_config("tiny", action_mode="actor_critic", n_rounds=2, random_episodes=2, collect_episodes=1,
+def test_policy_mode_continuous_actions():
+    cfg = make_config("tiny", action_mode="policy", n_rounds=2, random_episodes=2, collect_episodes=1,
                       **{"efe.param_ig": "jrd", "actor_critic.critic_head": "twohot"})
     env = Point1DEnv(discrete=False, max_steps=8, seed=0)
     agent, _ = _run(cfg, env)
-    assert agent.retnorm is not None and np.all(np.isfinite(np.asarray(agent.retnorm)))
+    stats = np.asarray(agent.ac_stats["retnorm"])
+    assert np.all(np.isfinite(stats)) and stats[1] > stats[0]
 
 
 def test_cli_writes_config_and_metrics(tmp_path):

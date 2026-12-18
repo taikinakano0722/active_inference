@@ -8,7 +8,15 @@ RSSM 本体とは別のネットワークで、想像のロールアウトには
   prior_scale > 0 のときは、ランダムな事前関数（Osband et al. 2018 の式 (5)）を足す。
   メンバー k の出力は f_k(x) + prior_scale * p_k(x)。p_k は学習しない固定のランダムな MLP。
   データのある所では和が教師に合わせられて一致し、データの無い所では p_k の違いが残る。
+  ensemble.inputs が deter のときは、入力を (h_t, a_t) にする（z_t を入れない。Plan2Explore と同じ）。
+  anchor が init / zero のときは、学習しない初期値のコピー φ⁰_k を持ち、anchor_penalty() で
+  事前分布への引き戻し Σ_i (φ_ki − 目標_i)² / (2 σ²_層) を出す（目標は init なら φ⁰、zero なら 0。
+  σ²_層 は初期値の二乗平均）。係数 anchor_scale / N は agent._aux_losses が掛ける（anchored ensemble）。
 - DropoutHead: 1 個の MLP を Dropout 付きで K 回通す（MC Dropout、Fountas 2020 の考え方）。
+
+予測の対象は target で選ぶ（ensemble.target）。stoch（既定）は次の事後 z_{t+1}、reward は obs[t+1] と
+一緒に届く報酬 r（ガウス、D = 1。agent._create_extra_parts が latent=gaussian、stoch_dim=1 で作る）。
+報酬のときの教師の統計は (r, 0) で、下のガウスの交差エントロピーはちょうど負の対数尤度になる。
 
 教師は勾配を止めた事後分布。損失は事後 q に対する交差エントロピー E_q[-log p_k(z)]。
 事後のサンプルに対する NLL の期待値なので、最適解は同じで分散が小さい。
@@ -61,7 +69,11 @@ def _cross_entropy(pred: dict, target_stats: jnp.ndarray, latent: str, stoch_dim
 class EnsembleHead(eqx.Module):
     members: MLP  # 先頭の軸 K に積み重ねたパラメータ
     priors: MLP | None  # 学習しない事前関数 p_k（prior_scale == 0 なら None）
+    anchor: MLP | None  # 学習しない初期値のコピー φ⁰_k（anchor == "none" なら None）
     prior_scale: float = eqx.field(static=True)
+    anchor_mode: str = eqx.field(static=True)
+    inputs: str = eqx.field(static=True)
+    target: str = eqx.field(static=True)
     latent: str = eqx.field(static=True)
     size: int = eqx.field(static=True)
     stoch_dim: int = eqx.field(static=True)
@@ -83,10 +95,15 @@ class EnsembleHead(eqx.Module):
         prior_scale: float = 0.0,
         prior_units: int = 0,
         prior_layers: int = 0,
+        inputs: str = "feat",
+        anchor: str = "none",
+        target: str = "stoch",
         key: jax.Array | None = None,
     ):
         if key is None:
             key = jax.random.PRNGKey(0)
+        if anchor not in ("none", "init", "zero"):
+            raise ValueError(f"ensemble.anchor は none / init / zero のどれか: {anchor}")
         if size < 1:
             raise ValueError("ensemble.size は 1 以上にしてください。")
         if prior_scale < 0:
@@ -105,7 +122,12 @@ class EnsembleHead(eqx.Module):
             self.priors = eqx.filter_vmap(lambda k: MLP(in_dim, p_out, p_units, p_layers, key=k))(pkeys)
         else:
             self.priors = None
+        # 乱数を使わない（members のコピー）ので、anchor == "none" で今までとビット単位で同じ。
+        self.anchor_mode = anchor
+        self.anchor = None if anchor == "none" else jax.tree.map(jnp.copy, self.members)
         self.latent = latent
+        self.inputs = inputs
+        self.target = target
         self.size = int(size)
         self.stoch_dim = int(stoch_dim)
         self.classes = int(classes)
@@ -127,6 +149,26 @@ class EnsembleHead(eqx.Module):
     def predict(self, x: jnp.ndarray, key: jax.Array | None = None) -> dict:
         return _to_pred(self._raw(x), self.latent, self.stoch_dim, self.classes, self.min_std, self.unimix)
 
+    def anchor_penalty(self) -> jnp.ndarray:
+        """(K,) のメンバーごとの Σ_i (φ_ki − 目標_i)² / (2 σ²_層)。anchor == "none" なら 0。
+
+        σ²_層 は、その葉（層の重みかバイアス）の初期値の二乗平均（メンバーごと）。equinox の Linear は
+        一様分布 U(±1/√fan_in) で初期化するので、これは事前分布 N(0, σ²) の分散の推定になる。
+        """
+        k = self.size
+        if self.anchor is None:
+            return jnp.zeros((k,), jnp.float32)
+        anchor = jax.lax.stop_gradient(self.anchor)
+        cur = jax.tree.leaves(eqx.filter(self.members, eqx.is_inexact_array))
+        ref = jax.tree.leaves(eqx.filter(anchor, eqx.is_inexact_array))
+        total = jnp.zeros((k,), jnp.float32)
+        for w, w0 in zip(cur, ref):
+            w, w0 = w.reshape(k, -1), w0.reshape(k, -1)
+            var = jnp.maximum(jnp.mean(jnp.square(w0), axis=-1, keepdims=True), 1e-8)
+            target = w0 if self.anchor_mode == "init" else 0.0
+            total = total + jnp.sum(jnp.square(w - target) / (2.0 * var), axis=-1)
+        return total
+
     def member_loss(self, x: jnp.ndarray, target_stats: jnp.ndarray) -> jnp.ndarray:
         """(K,) のメンバーごとの交差エントロピー。ブートストラップのマスクを掛けるのに使う。"""
         return _cross_entropy(self.predict(x), target_stats, self.latent, self.stoch_dim, self.classes)
@@ -141,6 +183,8 @@ class DropoutHead(eqx.Module):
 
     layers: tuple[eqx.nn.Linear, ...]
     rate: float = eqx.field(static=True)
+    inputs: str = eqx.field(static=True)
+    target: str = eqx.field(static=True)
     latent: str = eqx.field(static=True)
     size: int = eqx.field(static=True)
     stoch_dim: int = eqx.field(static=True)
@@ -160,6 +204,8 @@ class DropoutHead(eqx.Module):
         rate: float = 0.1,
         min_std: float = 0.1,
         unimix: float = 0.01,
+        inputs: str = "feat",
+        target: str = "stoch",
         key: jax.Array | None = None,
     ):
         if key is None:
@@ -172,6 +218,8 @@ class DropoutHead(eqx.Module):
         self.layers = tuple(eqx.nn.Linear(a, b, key=k) for a, b, k in zip(dims[:-1], dims[1:], keys))
         self.rate = float(rate)
         self.latent = latent
+        self.inputs = inputs
+        self.target = target
         self.size = int(size)
         self.stoch_dim = int(stoch_dim)
         self.classes = int(classes)

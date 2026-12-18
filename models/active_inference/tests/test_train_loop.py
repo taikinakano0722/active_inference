@@ -5,7 +5,7 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 
-from active_inference.agent import Agent, policy_loss
+from active_inference.agent import Agent
 from active_inference.config import Config
 from active_inference.envs.point1d import Point1DEnv
 from active_inference.train import TrainRatio, train
@@ -176,23 +176,6 @@ def test_initial_policy_is_broad():
     assert std > 0.5
 
 
-def test_policy_loss_rejects_kl_efe_mode():
-    env = Point1DEnv(discrete=True, max_steps=4, seed=0)
-    cfg = _tiny(efe_mode="kl", n_rounds=1, random_episodes=1)
-    key = jax.random.PRNGKey(0)
-    agent = Agent.create(env.obs_space, env.act_space, cfg, key)
-    starts = {
-        "deter": jnp.zeros((2, cfg.deter_dim)),
-        "stoch": jnp.zeros((2, cfg.stoch_dim)),
-    }
-    try:
-        policy_loss(agent, starts, cfg, key)
-    except ValueError as exc:
-        assert "entropy" in str(exc)
-    else:
-        raise AssertionError("policy_loss は efe_mode が kl のときエラーになるべき")
-
-
 def test_unknown_replay_mode_raises():
     env = Point1DEnv(discrete=True, max_steps=4, seed=0)
     try:
@@ -241,7 +224,6 @@ if __name__ == "__main__":
     test_initial_policy_is_broad()
     test_missing_collect_budget_raises_before_training()
     test_n_rounds_must_be_positive()
-    test_policy_loss_rejects_kl_efe_mode()
     test_unknown_replay_mode_raises()
     test_train_stream_replay_runs()
     test_policy_mode_requires_entropy_efe()
