@@ -25,6 +25,7 @@ from .efe.names import PARAM_IG_KINDS, STATE_IG_ALIASES, resolve_state_ig  # noq
 VECTOR_HEADS = (
     "fixed_gauss",
     "learned_gauss",
+    "shared_gauss",
     "binned_cat",
     "symlog_mse",
     "categorical",
@@ -95,7 +96,7 @@ class Config(elements.Config):
     # プロパティ名は設定のキーとぶつからない名前にする（入れ子の Config にも同じクラスが使われるため）。
     @property
     def state_ig_kind(self) -> str:
-        """efe_mode を内部の名前（none, prior_entropy, kl_mean, kl_mc, kl_mc_embed, latent_kl）にする。"""
+        """efe_mode を内部の名前（none, prior_entropy, kl_mean, kl_mc, kl_mc_embed, latent_kl, infonce, loo）にする。"""
         return resolve_state_ig(self["efe_mode"])
 
     @property
@@ -233,6 +234,8 @@ def validate_config(config: Config) -> None:
             raise ValueError(f"efe.param_ig={param_ig}（と prag_source=instrument / laplace）は action_mode=candidate 専用です。")
     if uses_laplace and config.replay_mode != "stream":
         raise ValueError("efe.param_ig=laplace と prag_source=laplace は replay_mode=stream 専用です（リプレイ全体から事後を作り直すため）。")
+    if bool(config.efe.param_joint) and param_ig not in ("laplace", "oracle_count"):
+        raise ValueError(f"efe.param_joint は efe.param_ig が laplace か oracle_count のときだけ使えます: {param_ig}")
     if config.efe.kl_samples < 1:
         raise ValueError("efe.kl_samples は 1 以上にしてください。")
     run = config.run

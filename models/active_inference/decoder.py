@@ -35,6 +35,8 @@ class ObsDecoder(eqx.Module):
     vec_heads: dict[str, MLP]
     img_heads: dict[str, Conv2DDecoder]
     specs: dict[str, DistSpec]
+    # obs_head.vector=shared_gauss のキーだけ持つ、特徴に依らない σ のパラメータ（スカラー）
+    shared_std: dict[str, jnp.ndarray]
 
     def __init__(
         self,
@@ -90,6 +92,9 @@ class ObsDecoder(eqx.Module):
             specs[name] = spec
             ki += 1
 
+        self.shared_std = {
+            name: jnp.zeros((), jnp.float32) for name in vec_keys if specs[name].kind == "shared_gauss"
+        }
         self.vec_keys = tuple(vec_keys)
         self.img_keys = tuple(img_keys)
         self.vec_shapes = vec_shapes
@@ -102,7 +107,7 @@ class ObsDecoder(eqx.Module):
         """キーごとの分布。値は平坦な (D,)。"""
         dists = {}
         for name in self.vec_keys:
-            dists[name] = self.specs[name].make(self.vec_heads[name](feat))
+            dists[name] = self.specs[name].make(self.vec_heads[name](feat), self.shared_std.get(name))
         for name in self.img_keys:
             raw = self.img_heads[name](feat)  # (H, W, C*m)
             dists[name] = self.specs[name].make(self.specs[name].split_image(raw))

@@ -35,6 +35,9 @@ scope_viewer の basedir は <root>（実験 = sweep、run = 条件）。
                 ig_ablate       実用項を計器の平均にした条件で、パラメータの項を 0 にした対照（--root の
                                 ig_final と seed を合わせ、ig_compare --sweep ig_final --extra ig_ablate で並べる）
               前の段で選んだ設定は ig_compare --select が results/ig_compare/selected_*.json に書き、次の段が読む。
+  ig_joint    パラメータの情報利得を行動列の中で縮めるか（efe.param_joint。実験計画.md の A4-4）。len20_subset で、
+              ホライズン 1 / 3 / 5 × {prag_lap_input、laplace_input、＋joint、oracle_ig_lap、＋joint、oracle}。
+              候補数はホライズンに合わせて増やす（IG_JOINT_CANDIDATES）
 """
 
 from __future__ import annotations
@@ -219,6 +222,13 @@ def build(sweep: str, agent: str, seeds: list[int], data: list[str]) -> list[Run
                 continue
             tags = {**tags, "configs": configs, "overrides": over}
             add(cond, ag, ["bandit", "bandit_many", *configs], over, tags, data)
+    elif sweep == "ig_joint":
+        for cond, configs, over, tags in ig_joint_conditions():
+            ag = "oracle" if "oracle_agent" in cond else "model"
+            if ag not in _agents(agent):
+                continue
+            tags = {**tags, "configs": configs, "overrides": over}
+            add(cond, ag, ["bandit", "bandit_many", *configs], over, tags, data)
     elif sweep in ("ig_tune_inst", "ig_tune_weight", "ig_final", "ig_ablate"):
         for cond, configs, over, tags in ig_conditions(sweep):
             ag = "oracle" if cond.startswith("oracle_agent") else "model"
@@ -236,8 +246,9 @@ def build(sweep: str, agent: str, seeds: list[int], data: list[str]) -> list[Run
     return runs
 
 
+SWEEPS_EXTRA = ("ig_joint",)
 SWEEPS = ("sigma_cue", "gamma", "tv", "bandit", "nav2d", "conditions", "beta", "mountain_car", "rpf", "rpf_tmaze", "ig_value",
-          "ig_many", "ig_tune_inst", "ig_tune_weight", "ig_final", "ig_ablate", "ig_explore")
+          "ig_many", "ig_tune_inst", "ig_tune_weight", "ig_final", "ig_ablate", "ig_explore", *SWEEPS_EXTRA)
 
 # --- 報酬を当てる計器の比較（ig_tune_inst / ig_tune_weight / ig_final） ---
 
@@ -325,6 +336,35 @@ def ig_explore_conditions() -> list[tuple[str, list[str], dict[str, Any], dict[s
             name = f"{variant}_{cond}"
             out.append((name, list(presets), o, {"cond": cond.replace("oracle_agent_param", "oracle").replace(
                 "oracle_agent_prag", "oracle_prag"), "variant": variant, "setting": cond}))
+    return out
+
+
+IG_JOINT_HORIZONS = (1, 3, 5)
+# 腕 20 本。ホライズン 1 は全列挙（32 ≥ 20）。3・5 は列を一様に引くので、先頭の行動がどの腕にも十分行き渡る数にする。
+IG_JOINT_CANDIDATES = {1: 32, 3: 512, 5: 1024}
+
+
+def ig_joint_conditions() -> list[tuple[str, list[str], dict[str, Any], dict[str, Any]]]:
+    """ig_explore の len20_subset の条件から、ラプラス（生の入力）と正解の表の系統を取り出し、joint 版を足す。"""
+    base = {name.split("len20_subset_", 1)[1]: (configs, over, tags)
+            for name, configs, over, tags in ig_explore_conditions() if name.startswith("len20_subset_")}
+    picks = {
+        "prag_lap_input": ("prag_lap_input", {}),
+        "laplace_input": ("laplace_input", {}),
+        "laplace_input_joint": ("laplace_input", {"efe.param_joint": True}),
+        "oracle_ig_lap": ("oracle_ig_lap", {}),
+        "oracle_ig_lap_joint": ("oracle_ig_lap", {"efe.param_joint": True}),
+        "oracle_agent_param": ("oracle_agent_param", {}),
+    }
+    out = []
+    for h in IG_JOINT_HORIZONS:
+        hz = {"horizon": h, "candidate_count": IG_JOINT_CANDIDATES[h]}
+        for cond, (src, extra) in picks.items():
+            configs, over, tags = base[src]
+            o = {**over, **extra, **hz}
+            name = f"h{h}_{cond}"
+            out.append((name, list(configs), o, {**tags, "cond": cond.replace("oracle_agent_param", "oracle"),
+                                                 "variant": f"h{h}", "setting": cond, "horizon": h}))
     return out
 
 

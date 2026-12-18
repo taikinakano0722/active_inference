@@ -27,7 +27,8 @@ defaults:
   img_kernel: 4
   # 観測の分布（パラメータ情報利得の方針.md 1.3, 1.4）。ベクトルと画像で別々に選ぶ。
   obs_head:
-    # fixed_gauss | learned_gauss | binned_cat | symlog_mse | categorical | bernoulli
+    # fixed_gauss | learned_gauss | shared_gauss | binned_cat | symlog_mse | categorical | bernoulli
+    # shared_gauss はキーごとに σ を 1 つだけ学習する（特徴に依らない。σ-VAE。実験計画.md の A4-2）
     vector: fixed_gauss
     # fixed_gauss | learned_gauss | binned_cat | bernoulli
     image: fixed_gauss
@@ -74,6 +75,10 @@ defaults:
     # laplace の事後平均か、報酬を当てるアンサンブルのメンバー平均。z' のサンプルを通らないので揺れない）
     # | laplace（param_ig が何でも、実用項のためだけにラプラスの事後を作ってその平均を使う。oracle_count と組める）
     prag_source: decoder
+    # パラメータの情報利得を、行動列の中で事後を縮めながら数えるか（同時の情報利得。実験計画.md の A4-4）。
+    # False（今まで）は各歩を同じ事後で評価して足すので、同じ未試行の行動を繰り返す列を歩数倍に数える。
+    # param_ig が laplace か oracle_count のときだけ使える。
+    param_joint: False
     # opax: 対数を取るか、偶然の不確かさで割るか（OPAX の evaluate_for_exploration の引数）
     opax_log: True
     opax_aleatoric: True

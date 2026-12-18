@@ -12,6 +12,8 @@ STATE_IG_ALIASES = {
     "kl_mc": "kl_mc",
     "kl_mc_embed": "kl_mc_embed",
     "latent_kl": "latent_kl",
+    "infonce": "infonce",
+    "loo": "loo",
 }
 PARAM_IG_KINDS = (
     "none", "p2e", "bald_cat", "bald_cat_mc", "jrd", "opax", "mc_dropout", "oracle_count", "gauss_ig", "laplace",
