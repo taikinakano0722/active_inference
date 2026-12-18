@@ -7,3 +7,5 @@
 | [2026-12-07_efe_bench_wm_learning](2026-12-07_efe_bench_wm_learning/README.md) | EFE 検証実験で深層モデルが項に反応しなかった原因（世界モデルの学習量の不足）と、設定の見直し |
 | [2026-12-07_param_ig_rpf](2026-12-07_param_ig_rpf/README.md) | パラメータ情報利得の計器にランダムな事前関数（Osband 2018）とブートストラップを入れた。未試行の値は上がったが、データで消えない下限が残り、行動は良くならなかった |
 | [2026-12-08_summary](2026-12-08_summary/README.md) | 総括。12-06〜07 の実験（EFE の 3 項の検証、学習量の診断、パラメータ情報利得の計器の改良）を、図表の見方・モデルの設定・主張と根拠・出典つきでまとめた。発表の下敷き用 |
+| [2026-12-13_oracle_deep_sea_combo_lock](2026-12-13_oracle_deep_sea_combo_lock/README.md) | 新しい探索環境（Deep Sea、コンビネーションロック）で oracle を回した。パラメータの項はランダムで届かない奥まで探索させるが、状態の項だけでも同じくらい届くので、環境の修正が要る |
+| [2026-12-15_explore_bench_first_run](2026-12-15_explore_bench_first_run/README.md) | Deep Sea と DCL を `train.py` から回せるようにし、深層モデルを初めて回した。oracle よりずっと遅く、標準の計器では情報利得が小さすぎる。DCL の後半ではランダムより広く探索した |

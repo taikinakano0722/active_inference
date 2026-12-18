@@ -8,6 +8,8 @@ import pytest
 from active_inference.config import make_config
 from active_inference.envs.bandit import GaussianBandit
 from active_inference.envs.base import reset_env
+from active_inference.envs.combo_lock import CombinationLock
+from active_inference.envs.deep_sea import DeepSea
 from active_inference.envs.info_grid import InfoGridEnv
 from active_inference.envs.mountain_car import MountainCar
 from active_inference.envs.nav2d import Nav2D
@@ -27,6 +29,9 @@ ENVS = {
     "bandit": lambda s: GaussianBandit(length=7, seed=s),
     "nav2d": lambda s: Nav2D(max_steps=6, seed=s),
     "mountain_car": lambda s: MountainCar(max_steps=6, seed=s),
+    "deep_sea": lambda s: DeepSea(size=5, seed=s),
+    "deep_sea_hadamard": lambda s: DeepSea(size=5, obs_mode="hadamard", noise_std=0.1, seed=s),
+    "combo_lock": lambda s: CombinationLock(horizon=5, n_actions=3, seed=s),
 }
 
 
@@ -87,7 +92,7 @@ def test_seed_reproducible(name):
 @pytest.mark.parametrize(
     "configs",
     [("tmaze",), ("tmaze", "tmaze_tv"), ("tmaze", "tmaze_learn"), ("bandit",), ("bandit", "bandit_swap"),
-     ("nav2d",), ("mountain_car",)],
+     ("nav2d",), ("mountain_car",), ("deep_sea",), ("combo_lock",)],
 )
 def test_make_env_from_config(configs):
     env = make_env(make_config(*configs))
