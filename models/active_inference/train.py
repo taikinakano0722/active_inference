@@ -453,12 +453,32 @@ def extract_start_states(agent: Agent, batch: dict[str, Any], key: jax.Array):
     return jax.tree.map(jax.lax.stop_gradient, start)
 
 
-def _store_episode(buffer, episode: dict[str, Any], replay_mode: str) -> None:
+def _with_first_obs(episode: dict[str, Any]) -> dict[str, Any]:
+    """エピソードの先頭に「零の行動で最初の観測 o_0 に着いた」1 歩を足した複製を返す。
+
+    足さないと、学習では先頭の歩（o_0, a_0, o_1）が reset に当たり、a_0 が零にされて o_0 も使われない。
+    足すと reset に当たるのはこの仮の 1 歩になり、学習が行動時（is_first で零の状態・零の行動から o_0 を
+    エンコードし、次の歩で a_0 を使う）と同じ組になる（DreamerV3 と同じ並び）。報酬は 0、done は偽。
+    """
+    return {
+        "obs": {k: [v[0], *v] for k, v in episode["obs"].items()},
+        "act": {k: [np.zeros_like(v[0]), *v] for k, v in episode["act"].items()},
+        "rew": [0.0, *episode["rew"]],
+        "done": [False, *episode["done"]],
+    }
+
+
+def _store_episode(
+    buffer, episode: dict[str, Any], replay_mode: str, learn_first_action: bool = False
+) -> None:
     """集めた1本をバッファに入れる。stream では1ステップずつ列へ足す。
 
     collect_episode は毎回、環境をやり直した観測から始まる。
     そのため列に足すとき、その1本の最初のステップだけ is_first を真にする。
+    learn_first_action が真なら、先頭に最初の観測だけの 1 歩を足す（_with_first_obs）。
     """
+    if learn_first_action:
+        episode = _with_first_obs(episode)
     if replay_mode != "stream":
         buffer.add_episode(episode)
         return
@@ -640,7 +660,7 @@ def train(
                 taken = len(ep["rew"])
                 if taken <= 0:
                     raise RuntimeError("ステップを1つも集められませんでした。")
-                _store_episode(buffer, ep, config.replay_mode)
+                _store_episode(buffer, ep, config.replay_mode, config.learn_first_action)
                 returns.append(ret)
                 if frozen:
                     remaining -= taken
@@ -671,7 +691,7 @@ def train(
                 taken = len(ep["rew"])
                 if taken <= 0:
                     raise RuntimeError("ステップを1つも集められませんでした。")
-                _store_episode(buffer, ep, config.replay_mode)
+                _store_episode(buffer, ep, config.replay_mode, config.learn_first_action)
                 returns.append(ret)
                 if frozen:
                     continue
@@ -698,6 +718,15 @@ def train(
             f"長さ {config.seq_len} 以上のチャンクが無く、学習できません。"
         )
     return agent
+
+
+def _table_seed(value: int, config: Config) -> int:
+    """正解の行動表の seed。負なら config.seed から決める。
+
+    環境の乱数（一様な行動もここから引く）と同じ seed にすると、同じ乱数列から表と行動が作られ、
+    最初のエピソードで行動が正解と一致しやすくなる。そのためずらす。
+    """
+    return int(value) if int(value) >= 0 else int(config.seed) + 54321
 
 
 def make_env(config: Config):
@@ -749,6 +778,17 @@ def make_env(config: Config):
         from active_inference.envs.mountain_car import MountainCar
 
         return MountainCar(reward=e.mountain_car.reward, seed=config.seed, **extra)
+    # 次の 2 つの歩数は size / horizon で決まるので、env.max_steps は見ない。
+    if e.name == "deep_sea":
+        from active_inference.envs.deep_sea import DeepSea
+
+        d = dict(e.deep_sea)
+        return DeepSea(**{**d, "mapping_seed": _table_seed(d["mapping_seed"], config)}, seed=config.seed)
+    if e.name == "combo_lock":
+        from active_inference.envs.combo_lock import CombinationLock
+
+        c = dict(e.combo_lock)
+        return CombinationLock(**{**c, "lock_seed": _table_seed(c["lock_seed"], config)}, seed=config.seed)
     raise ValueError(f"未知の env.name: {e.name}")
 
 

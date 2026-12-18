@@ -115,7 +115,7 @@ def train_on_episodes(
         taken = len(ep["rew"])
         if taken <= 0:
             raise RuntimeError("空のエピソードがあります。")
-        _store_episode(buffer, ep, config.replay_mode)
+        _store_episode(buffer, ep, config.replay_mode, config.learn_first_action)
         total_steps += taken
         agent, wm_opt_state, _, key, done_updates = _train_on_chunk(
             agent,

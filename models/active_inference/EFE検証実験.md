@@ -51,11 +51,34 @@ CUDA_VISIBLE_DEVICES=0 python -m active_inference.train \
 
 | ブロック | 中身 |
 |---|---|
-| 環境 | `tmaze`、`tmaze_tv`（＋ノイズTV）、`tmaze_learn`（＋おとり、平均を学習）、`bandit`、`bandit_swap`（累計 1500 回で μ と σ を逆順）、`nav2d`、`mountain_car` |
-| 項 | `terms_prag`（活用のみ）、`terms_state`（＋状態）、`terms_param`（＋パラメータ）、`terms_all`（全部）、`ig_bug`（曖昧さ抜き） |
+| 環境 | `tmaze`、`tmaze_tv`（＋ノイズTV）、`tmaze_learn`（＋おとり、平均を学習）、`bandit`、`bandit_swap`（累計 1500 回で μ と σ を逆順）、`nav2d`、`mountain_car`、`deep_sea`、`combo_lock` |
+| 項 | `terms_prag`（活用のみ）、`terms_state`（＋状態）、`terms_param`（＋パラメータ）、`terms_param_only`（パラメータだけ。活用もオフ）、`terms_all`（全部）、`ig_bug`（曖昧さ抜き） |
+| 比べる相手 | `random_policy`（一様な行動。更新もしない） |
 | 小さくする | `tiny`（テスト用の小さなモデル） |
 
 環境ブロックは先に、項のブロックはあとに置く。
+
+### 探索のベンチマーク: Deep Sea とコンビネーションロック
+
+`deep_sea` を `combo_lock` に変えると、もう一方の環境になる。どれも 200 エピソード。
+
+```bash
+D=/workspace/logs/explore
+# 深層モデル（パラメータの情報利得だけで動く）
+CUDA_VISIBLE_DEVICES=1 python -m active_inference.train --configs deep_sea terms_param_only \
+  --run.shadow_oracle True --seed 0 --logdir $D/deep_sea_model_s0
+# 比べる相手: oracle と、一様な行動
+JAX_PLATFORMS=cpu python -m active_inference.train --configs deep_sea terms_param_only \
+  --run.agent oracle --seed 0 --logdir $D/deep_sea_oracle_s0
+JAX_PLATFORMS=cpu python -m active_inference.train --configs deep_sea random_policy \
+  --seed 0 --logdir $D/deep_sea_random_s0
+# 表にする（初めて奥に着いたエピソード、到達率、深さ、カバレッジ）
+python -m active_inference.experiments.explore_summary $D/*
+```
+
+- 報酬は既定で常に 0 なので、`episode/score` は 0 のまま。`log/coverage` と `log/at_goal` を見る。
+- 状態の情報利得の項は入れない。この 2 つの環境では、状態の項も正しい道を好むので、パラメータの項の効きと区別できない（[レポート](reports/2026-12-13_oracle_deep_sea_combo_lock/README.md) 4.2 節）。
+- 同じ `--logdir` でもう一度回すと `metrics.jsonl` に追記されて混ざる。やり直すときは別の名前にする。
 
 ### まとめて回す: efe_sweep.py
 

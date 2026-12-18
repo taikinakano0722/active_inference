@@ -2,6 +2,8 @@
 
 from .bandit import GaussianBandit
 from .base import Env, ResetStepEnv
+from .combo_lock import CombinationLock
+from .deep_sea import DeepSea
 from .driver import Driver
 from .info_grid import InfoGridEnv
 from .nav2d import Nav2D
@@ -10,6 +12,8 @@ from .point1d_image import Point1DImageEnv
 from .tmaze import TMaze
 
 __all__ = [
+    "CombinationLock",
+    "DeepSea",
     "Driver",
     "Env",
     "GaussianBandit",
